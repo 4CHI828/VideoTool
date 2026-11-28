@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-28 17:15",
+  "version": "2026-11-28 17:25",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "b6a13969fd6f3edcda8d9dccd48da8b99a8e611132aee9ab496cc2d7374a13c0",
-  "size": 13559219,
-  "notes": "更新成功後自動刪除舊版 VideoTool.old.exe；B 站 HTTP 567 自動換節點重試"
+  "sha256": "f7919746d90dd5ec9cc0a148f2ce0824c5185e6b91e0c884835df8ff33e258fb",
+  "size": 13564385,
+  "notes": "勾選框改成打勾、依螢幕縮放放大勾選框和下拉箭頭；開啟時視窗符合螢幕大小、內容不被蓋住；下載分頁版面精簡"
 }
