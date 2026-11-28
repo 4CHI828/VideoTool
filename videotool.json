@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-28 16:05",
+  "version": "2026-11-28 16:15",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "03098f8991808e81ecb3f8f6f2854fd24904c50311e1b15e686951ce0637eead",
-  "size": 13549213,
-  "notes": "修正 Facebook 多張照片的貼文只下載到一張；Threads／Instagram 分享網址可下載"
+  "sha256": "34ad410195e88490471de5666401e10db3680c0f248bc4e965efc9abb76b7ecf",
+  "size": 13550436,
+  "notes": "沒有聲音的影片選 MP3 時自動改下載 MP4；可直接貼 Facebook／Instagram／X 的圖片或影片檔網址；修正 FB 多張照片"
 }
