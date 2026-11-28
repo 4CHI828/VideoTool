@@ -4,8 +4,27 @@
 
 ## 下載
 
-- 第一次安裝請到右邊的 **Releases** 下載完整程式包 VideoTool.zip（含 ffmpeg、語音辨識、下載引擎，約 125 MB），解壓縮整個資料夾後執行 VideoTool.exe。
-- 已經安裝過：程式裡選「說明 → 檢查程式更新」會自動更新，或手動下載 [VideoTool.exe](VideoTool.exe) 覆蓋舊檔。
+### 第一次安裝（完整程式）
+
+1. 按這裡下載：**[下載完整程式（ZIP，約 125 MB）](https://github.com/4CHI828/VideoTool/archive/refs/heads/main.zip)**
+   （或按本頁上方綠色的「Code」→「Download ZIP」）
+2. 解壓縮後，打開裡面的 **VideoTool** 資料夾，把整個資料夾搬到你想放的位置（例如 D:\VideoTool）。
+3. 雙擊 **VideoTool.exe** 開啟。
+
+> ffmpeg、whisper、sherpa 資料夾和 yt-dlp.exe、deno.exe 要和 VideoTool.exe 放在同一個資料夾。
+
+### 已經安裝過
+
+程式裡選「說明 → 檢查程式更新」會自動下載新版並替換（設定和語音模型都會保留）。
+也可以只下載 [VideoTool.exe](VideoTool/VideoTool.exe) 覆蓋舊檔。
+
+### 檔案說明
+
+| 檔案 | 用途 |
+|---|---|
+| `VideoTool/` | 完整程式資料夾 |
+| `VideoTool.exe`、`videotool.json` | 程式自動更新用 |
+| `VideoTool_source.zip` | 原始碼 |
 
 ## 說明
 
