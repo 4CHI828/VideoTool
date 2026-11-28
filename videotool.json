@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-28 16:15",
+  "version": "2026-11-28 16:25",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "34ad410195e88490471de5666401e10db3680c0f248bc4e965efc9abb76b7ecf",
-  "size": 13550436,
-  "notes": "沒有聲音的影片選 MP3 時自動改下載 MP4；可直接貼 Facebook／Instagram／X 的圖片或影片檔網址；修正 FB 多張照片"
+  "sha256": "f54562bfbcbda2aca3366460a38d177e4e45b66e436171ac79b0a88dda05cf90",
+  "size": 13551375,
+  "notes": "修正自動更新後程式無法開啟；沒有聲音的影片選 MP3 自動改 MP4；修正 FB 多張照片"
 }
