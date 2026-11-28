@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-28 16:45",
+  "version": "2026-11-28 16:55",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "cbb0e57e08b58ea15779f81ee9d56be68cf1aba6494714ea8e92c98671a81bad",
-  "size": 13553236,
-  "notes": "修正自動更新卡住、更新後無法開啟；Facebook 下載檔名改用貼文標題"
+  "sha256": "ca692074de75cd654ded7091eb54949f760a0e4b12aac513b2935e96fc1d0fca",
+  "size": 13555659,
+  "notes": "Instagram 受眾限制的貼文改用備援方式下載；修正自動更新卡住"
 }
