@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-28 16:35",
+  "version": "2026-11-28 16:45",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "0e93996873728cd436009aca374603be7d1acdacb3baf8d857c463a244a4caad",
-  "size": 13553519,
-  "notes": "Facebook 下載的檔名改用貼文標題；修正自動更新後程式無法開啟"
+  "sha256": "cbb0e57e08b58ea15779f81ee9d56be68cf1aba6494714ea8e92c98671a81bad",
+  "size": 13553236,
+  "notes": "修正自動更新卡住、更新後無法開啟；Facebook 下載檔名改用貼文標題"
 }
