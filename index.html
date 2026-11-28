@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>奇奇828 影片工具 VideoTool</title>
+<style>
+  :root { --bg:#f3f5f9; --head:#1e2a44; --accent:#2f6fdb; --fg:#1f2937; --muted:#6b7280; --line:#dde3ee; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif; background:var(--bg); color:var(--fg); line-height:1.7; }
+  header { background:var(--head); color:#fff; padding:28px 20px; }
+  .wrap { max-width:1000px; margin:0 auto; padding:0 20px; }
+  header .wrap { display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+  .logo { background:var(--accent); width:56px; height:56px; border-radius:10px; display:grid; place-items:center; font-size:32px; font-weight:bold; }
+  h1 { margin:0; font-size:28px; }
+  .sub { color:#c7d2e6; margin:0; }
+  .ver { margin-left:auto; color:#c7d2e6; font-size:14px; }
+  main { padding:28px 0 48px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:22px 24px; margin-bottom:22px; }
+  h2 { margin:0 0 12px; font-size:20px; color:var(--accent); }
+  .btn { display:inline-block; background:var(--accent); color:#fff; text-decoration:none; padding:12px 22px; border-radius:8px; font-weight:bold; margin:4px 8px 4px 0; }
+  .btn.alt { background:#e6ecf7; color:var(--accent); }
+  ol, ul { margin:6px 0; padding-left:22px; }
+  .note { color:var(--muted); font-size:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:16px; }
+  figure { margin:0; background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  figure img { width:100%; display:block; cursor:zoom-in; }
+  figcaption { padding:8px 12px; font-weight:bold; font-size:15px; }
+  .feat { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:10px 20px; }
+  .feat div b { color:var(--accent); }
+  footer { text-align:center; color:var(--muted); font-size:13px; padding:20px; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="logo">奇</div>
+  <div><h1>奇奇828 影片工具</h1><p class="sub">合併・分割・壓縮・語音轉字幕・下載・更多功能（Windows）</p></div>
+  <div class="ver" id="ver">最新版本：2026-11-28 15:45</div>
+</div></header>
+<main><div class="wrap">
+
+<div class="card">
+  <h2>下載</h2>
+  <a class="btn" href="https://github.com/4CHI828/VideoTool/archive/refs/heads/main.zip">⬇ 下載完整程式（ZIP，約 125 MB）</a>
+  <a class="btn alt" href="VideoTool/VideoTool.exe">只下載 VideoTool.exe（已安裝過的人更新用）</a>
+  <ol>
+    <li>下載完整程式 ZIP，解壓縮。</li>
+    <li>打開裡面的 <b>VideoTool</b> 資料夾，把整個資料夾搬到想放的位置（例如 D:\VideoTool）。</li>
+    <li>雙擊 <b>VideoTool.exe</b> 開啟。出現「Windows 已保護您的電腦」時，按「其他資訊」→「仍要執行」。</li>
+  </ol>
+  <p class="note">已經安裝過：程式裡選「說明 → 檢查程式更新」會自動更新，設定和語音模型都會保留。<br>
+  ffmpeg、whisper、sherpa 資料夾和 yt-dlp.exe、deno.exe 要和 VideoTool.exe 放在同一個資料夾。</p>
+</div>
+
+<div class="card">
+  <h2>功能</h2>
+  <div class="feat">
+    <div><b>合併影片</b>：排序、轉場、無視錯誤模式</div>
+    <div><b>分割影片</b>：逐格預覽、多段剪輯</div>
+    <div><b>壓縮</b>：影片和音效檔批次壓縮</div>
+    <div><b>語音轉字幕</b>：SenseVoice、Breeze、Qwen3、Whisper，在自己電腦辨識</div>
+    <div><b>字幕編輯器</b>：邊看畫面邊改文字和時間</div>
+    <div><b>翻譯字幕</b>：外語翻繁體中文，可做雙語字幕</div>
+    <div><b>下載</b>：YouTube、Bilibili、Threads、Instagram、X、Facebook</div>
+    <div><b>更多功能</b>：轉檔、浮水印、GIF、錄螢幕等 26 項</div>
+    <div><b>工作排隊</b>：完成提醒、完成後睡眠／關機</div>
+  </div>
+</div>
+
+<h2 style="margin:28px 0 12px">程式畫面</h2>
+<div class="grid">
+  <figure><a href="screenshots/merge.png"><img src="screenshots/merge.png" alt="合併影片"></a><figcaption>合併影片</figcaption></figure>
+  <figure><a href="screenshots/subs.png"><img src="screenshots/subs.png" alt="語音轉字幕"></a><figcaption>語音轉字幕</figcaption></figure>
+  <figure><a href="screenshots/download.png"><img src="screenshots/download.png" alt="下載影片"></a><figcaption>下載影片</figcaption></figure>
+  <figure><a href="screenshots/sub_editor.png"><img src="screenshots/sub_editor.png" alt="字幕編輯器"></a><figcaption>字幕編輯器</figcaption></figure>
+  <figure><a href="screenshots/tools.png"><img src="screenshots/tools.png" alt="更多功能"></a><figcaption>更多功能</figcaption></figure>
+  <figure><a href="screenshots/help.png"><img src="screenshots/help.png" alt="使用說明"></a><figcaption>使用說明</figcaption></figure>
+</div>
+
+<div class="card" style="margin-top:22px">
+  <h2>防毒軟體誤判</h2>
+  <p>有些防毒軟體會把程式誤判成病毒。請到「Windows 安全性 → 病毒與威脅防護 → 保護歷程記錄」按「允許」，
+  再到「管理設定 → 排除項目」加入 VideoTool 資料夾。也可以
+  <a href="https://www.microsoft.com/en-us/wdsi/filesubmission">送給微軟修正誤判</a>。</p>
+</div>
+
+</div></main>
+<footer>奇奇828 影片工具 ・ <a href="https://4chi828.github.io/1/">4chi828.github.io/1</a> ・ <a href="https://github.com/4CHI828/VideoTool">GitHub</a><br>
+ffmpeg（GPL）、whisper.cpp（MIT）、sherpa-onnx（Apache-2.0）、yt-dlp（Unlicense）、Deno（MIT）</footer>
+<script>
+  fetch("videotool.json?t=" + Date.now()).then(r => r.json()).then(j => {
+    document.getElementById("ver").textContent = "最新版本：" + j.version;
+  }).catch(() => {});
+</script>
+</body>
+</html>
