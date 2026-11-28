@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-28 22:30",
+  "version": "2026-11-28 22:45",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "e499e46f729d235c33e1381a00c14f8cd18ac478dc524e872e8ae3b573bdaee1",
-  "size": 13666330,
-  "notes": "不同網站可以同時下載；支援 rednote.com；抖音背景瀏覽器下載"
+  "sha256": "feeffdb8f4873cc150e0c2d92efc8043faf39081572f55f20eb712e7c414441b",
+  "size": 13669485,
+  "notes": "抖音下載變快（優先 H.264、分段同時下載）；不同網站可以同時下載"
 }
