@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-28 23:35",
+  "version": "2026-11-29 00:55",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "11e2459002710ce9e3221d4c10241a50132c7ff824c2fc21caa5b674d6e7a49d",
-  "size": 13673660,
-  "notes": "修正 YouTube 直播錄影轉 MP3 少一段（長度變短）"
+  "sha256": "d382f7b20bf35c36095bfece523c5a8cd062f5a1a2daad9dc37435bcf53e768f",
+  "size": 13676657,
+  "notes": "字幕重點摘要：每 3 分鐘一段的 YouTube 章節（4500 字以內）"
 }
