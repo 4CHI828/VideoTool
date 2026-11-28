@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-28 17:25",
+  "version": "2026-11-28 20:45",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "f7919746d90dd5ec9cc0a148f2ce0824c5185e6b91e0c884835df8ff33e258fb",
-  "size": 13564385,
-  "notes": "勾選框改成打勾、依螢幕縮放放大勾選框和下拉箭頭；開啟時視窗符合螢幕大小、內容不被蓋住；下載分頁版面精簡"
+  "sha256": "6c811e28ba5a792502ea50b80870c5b39733c803af05f759879d6279b561163f",
+  "size": 13641292,
+  "notes": "下載：訂閱頻道（YouTube、Bilibili、Instagram 帳號），程式開著時定期檢查，有新影片自動下載；下載：支援小紅書（圖片原圖、影片無浮水印）、抖音、TikTok；下載：限速設定（MB/s），避免吃滿家裡網路；字幕燒進畫面：可選字型、文字顏色、外框／陰影、位置，先做預覽圖再輸出 等"
 }

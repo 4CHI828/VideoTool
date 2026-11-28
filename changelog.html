@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>更新紀錄｜奇奇828 影片工具</title>
+<style>
+  :root { --bg:#f3f5f9; --head:#1e2a44; --accent:#2f6fdb; --fg:#1f2937; --muted:#6b7280; --line:#dde3ee; }
+  body { margin:0; font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif; background:var(--bg); color:var(--fg); line-height:1.7; }
+  header { background:var(--head); color:#fff; padding:22px 20px; }
+  .wrap { max-width:860px; margin:0 auto; padding:0 20px; }
+  header .wrap { display:flex; align-items:center; gap:14px; }
+  .logo { background:var(--accent); width:46px; height:46px; border-radius:9px; display:grid; place-items:center; font-size:26px; font-weight:bold; }
+  h1 { margin:0; font-size:24px; }
+  header a { color:#c7d2e6; margin-left:auto; text-decoration:none; }
+  main { padding:24px 0 40px; }
+  .ver { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px 22px; margin-bottom:14px; }
+  .ver h2 { margin:0 0 6px; font-size:18px; color:var(--accent); }
+  .ver.latest h2::after { content:"最新"; font-size:12px; background:#2e7d32; color:#fff; border-radius:10px; padding:1px 8px; margin-left:8px; vertical-align:middle; }
+  ul { margin:4px 0; padding-left:22px; }
+  #err { color:var(--muted); }
+</style>
+</head>
+<body>
+<header><div class="wrap"><div class="logo">奇</div><h1>更新紀錄</h1><a href="./">← 回到下載頁</a></div></header>
+<main><div class="wrap" id="list"><p id="err">讀取中…</p></div></main>
+<script>
+  fetch("changelog.json?t=" + Date.now()).then(r => r.json()).then(list => {
+    const box = document.getElementById("list");
+    box.innerHTML = "";
+    list.forEach((v, i) => {
+      const d = document.createElement("div");
+      d.className = "ver" + (i === 0 ? " latest" : "");
+      const h = document.createElement("h2");
+      h.textContent = v.version;
+      const ul = document.createElement("ul");
+      v.items.forEach(t => { const li = document.createElement("li"); li.textContent = t; ul.appendChild(li); });
+      d.appendChild(h); d.appendChild(ul); box.appendChild(d);
+    });
+  }).catch(() => { document.getElementById("err").textContent = "讀取更新紀錄失敗，請重新整理。"; });
+</script>
+</body>
+</html>
