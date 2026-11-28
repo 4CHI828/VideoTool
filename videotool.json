@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-28 21:05",
+  "version": "2026-11-28 21:15",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "d4149aa5faf31ec9b00f2b2d1f712ab71621df1523412414726cb07eb43fae50",
-  "size": 13642602,
-  "notes": "抖音精選／搜尋頁的影片網址可以下載；深色模式提高對比"
+  "sha256": "52d9bdcb66ede7c479fa828396fd42f26f4553cbaba4ceca6a2602319f5fd868",
+  "size": 13644719,
+  "notes": "抖音不需要 cookies 也能下載（無浮水印）；深色模式提高對比"
 }
