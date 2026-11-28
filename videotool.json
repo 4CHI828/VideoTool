@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-28 20:55",
+  "version": "2026-11-28 21:05",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "b7a313d368984db7303aaf5c62eecfd8eefb1331481f7828009e9ff6751ebaaa",
-  "size": 13642130,
-  "notes": "深色模式文字對比提高；新增訂閱頻道、小紅書／抖音／TikTok、去雜音、綠幕去背等"
+  "sha256": "d4149aa5faf31ec9b00f2b2d1f712ab71621df1523412414726cb07eb43fae50",
+  "size": 13642602,
+  "notes": "抖音精選／搜尋頁的影片網址可以下載；深色模式提高對比"
 }
