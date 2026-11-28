@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-28 22:10",
+  "version": "2026-11-28 22:20",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "9b6fa549f00cb83dfef9c93a39e013e2ec498dcb70687c1c0c03aff9d5a0a8fe",
-  "size": 13664357,
-  "notes": "抖音改用背景瀏覽器下載（不需要 cookies.txt）；小紅書、TikTok 圖文也有瀏覽器備援"
+  "sha256": "6624aa73595c4a967f169fd9698e54b4fd1afadbae704108275ccbe91224e9d8",
+  "size": 13665131,
+  "notes": "支援小紅書 rednote.com 網址；抖音背景瀏覽器下載"
 }
