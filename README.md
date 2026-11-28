@@ -4,7 +4,7 @@
 
 ## 下載
 
-- 第一次安裝請下載完整程式包 **VideoTool.zip**（含 ffmpeg、語音辨識、下載引擎，約 125 MB），解壓縮後執行 VideoTool.exe。
+- 第一次安裝請到右邊的 **Releases** 下載完整程式包 VideoTool.zip（含 ffmpeg、語音辨識、下載引擎，約 125 MB），解壓縮整個資料夾後執行 VideoTool.exe。
 - 已經安裝過：程式裡選「說明 → 檢查程式更新」會自動更新，或手動下載 [VideoTool.exe](VideoTool.exe) 覆蓋舊檔。
 
 ## 說明
