@@ -2,6 +2,20 @@
 
 最新版本：**2026-11-28 15:05**
 
+## 程式畫面
+
+| 合併影片 | 語音轉字幕 |
+|---|---|
+| ![合併影片](screenshots/merge.png) | ![語音轉字幕](screenshots/subs.png) |
+
+| 下載影片 | 字幕編輯器 |
+|---|---|
+| ![下載影片](screenshots/download.png) | ![字幕編輯器](screenshots/sub_editor.png) |
+
+| 更多功能 | 使用說明 |
+|---|---|
+| ![更多功能](screenshots/tools.png) | ![使用說明](screenshots/help.png) |
+
 ## 下載
 
 ### 第一次安裝（完整程式）
