@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-28 21:45",
+  "version": "2026-11-28 21:50",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "7807d66a431a9e458e48e138609c33205570fa87909062dc1f5187d04a921c80",
-  "size": 13651897,
-  "notes": "小紅書、抖音、TikTok 下載改良（無浮水印、原圖、TikTok 圖文）"
+  "sha256": "4ee255b797fa51cc5609800bf3e277469ca22733211b80d6d826aeb7819e7f47",
+  "size": 13652115,
+  "notes": "修正開始下載時的 NameError；小紅書、抖音、TikTok 下載改良"
 }
