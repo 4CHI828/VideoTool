@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-28 15:05",
+  "version": "2026-11-28 15:45",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "d3120336ab6ae7a0bdf8316e25e110eafdb91deb195338a228b224f4de922cb2",
-  "size": 13546798,
-  "notes": "工作排隊、完成提醒、完成後關機；自我檢查；字幕編輯器與翻譯；下載封面／跳過已下載／字幕；Threads 下載更穩定"
+  "sha256": "163ba99616caf4bfff089e498f8bef955b3f79cdd4ff847fda3ab15a3f184ff5",
+  "size": 13547881,
+  "notes": "修正 Threads／Instagram 分享網址（/share/…）無法下載"
 }
