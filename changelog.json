@@ -1,5 +1,12 @@
 [
  {
+  "version": "2026-11-28 21:30",
+  "items": [
+   "抖音：分享頁讀取更穩定；讀不到時自動改用下載引擎，依序借用 Edge、Firefox、Chrome 的 cookies 再試",
+   "抖音讀不到時把網頁存成 douyin_debug_編號.html，方便回報"
+  ]
+ },
+ {
   "version": "2026-11-28 21:15",
   "items": [
    "抖音改用分享頁下載：不需要 cookies，無浮水印影片，也支援圖文（照片）和 v.douyin.com 短網址"
