@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-28 22:45",
+  "version": "2026-11-28 23:05",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "feeffdb8f4873cc150e0c2d92efc8043faf39081572f55f20eb712e7c414441b",
-  "size": 13669485,
-  "notes": "抖音下載變快（優先 H.264、分段同時下載）；不同網站可以同時下載"
+  "sha256": "5217f2a0aff7307829a83755a99e6c12ee1f60081d0a3a69ce996abd8e55c0ad",
+  "size": 13671669,
+  "notes": "YouTube 下載變快（優先 H.264＋AAC）；機器人驗證自動改用 Firefox 登入；合輯／頻道網址處理"
 }
