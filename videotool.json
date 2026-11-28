@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-28 17:05",
+  "version": "2026-11-28 17:15",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "691e64aa1b80430c816dea78e5b4a36d1c7b4272922dcad4a9f39c7d121e3758",
-  "size": 13558371,
-  "notes": "B 站下載遇到 HTTP 567 時自動換 CDN 節點重試；Instagram 受眾限制貼文備援下載"
+  "sha256": "b6a13969fd6f3edcda8d9dccd48da8b99a8e611132aee9ab496cc2d7374a13c0",
+  "size": 13559219,
+  "notes": "更新成功後自動刪除舊版 VideoTool.old.exe；B 站 HTTP 567 自動換節點重試"
 }
