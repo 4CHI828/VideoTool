@@ -116,21 +116,23 @@ object BrowserGrab {
     /** 在抖音網頁裡呼叫它自己的作品資料介面（網頁會自己加上簽章）。和電腦版的背景瀏覽器做法相同 */
     private const val DOUYIN_JS = """
 (function(id){
-  if(location.hostname.indexOf('douyin.com')<0) return '';
+  if(location.hostname!=='www.douyin.com') return '#停在 '+location.hostname+location.pathname.slice(0,40);
   if(window.__vtd) return window.__vtd;
   if(!window.__vtbusy){
     window.__vtbusy=true;
     var q='device_platform=webapp&aid=6383&channel=channel_pc_web&aweme_id='+id+
       '&pc_client_type=1&version_code=190500&version_name=19.5.0';
     fetch('/aweme/v1/web/aweme/detail/?'+q,{credentials:'include'})
-      .then(function(r){return r.text();})
+      .then(function(r){window.__vtst=r.status; return r.text();})
       .then(function(t){
-        try{ var d=JSON.parse(t).aweme_detail; if(d) window.__vtd=JSON.stringify(d); }catch(e){}
+        window.__vtinfo='介面回應 '+window.__vtst+'，長度 '+t.length;
+        try{ var d=JSON.parse(t).aweme_detail; if(d) window.__vtd=JSON.stringify(d); else window.__vtinfo+='，沒有作品資料'; }
+        catch(e){ window.__vtinfo+='，不是作品資料'; }
         window.__vtbusy=false;
       })
-      .catch(function(){window.__vtbusy=false;});
+      .catch(function(e){window.__vtinfo='介面連線失敗：'+String(e).slice(0,60); window.__vtbusy=false;});
   }
-  return '';
+  return '#'+(window.__vtinfo||'網頁還在載入，介面沒有回應');
 })
 """
 
@@ -156,8 +158,13 @@ object BrowserGrab {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun grabDouyin(ctx: Context, url: String, timeoutMs: Long = 35000): Result? {
-        val id = douyinId(url) ?: return null
+    private fun grabDouyin(ctx: Context, url: String, why: StringBuilder, timeoutMs: Long = 35000): Result? {
+        val id = douyinId(url)
+        if (id == null) {
+            why.append("抖音網頁介面：讀不到作品編號。")
+            return null
+        }
+        var note = "網頁沒有回應"
         val main = Handler(Looper.getMainLooper())
         val latch = CountDownLatch(1)
         val finished = AtomicBoolean(false)
@@ -193,7 +200,7 @@ object BrowserGrab {
                     w.evaluateJavascript("$DOUYIN_JS(\"$id\")") { res ->
                         try {
                             val s = JSONTokener(res).nextValue() as String
-                            if (s.isNotEmpty()) detail = JSONObject(s)
+                            if (s.startsWith("#")) note = s.drop(1) else if (s.isNotEmpty()) detail = JSONObject(s)
                         } catch (_: Throwable) {
                         }
                         if (detail != null) finish() else if (!finished.get()) main.postDelayed(tick, 2000)
@@ -202,6 +209,7 @@ object BrowserGrab {
                 main.postDelayed(tick, 3000)
                 main.postDelayed({ finish() }, timeoutMs)
             } catch (e: Throwable) {
+                note = "內建瀏覽器開不起來：${e.message}"
                 finish()
             }
         }
@@ -214,14 +222,19 @@ object BrowserGrab {
             } catch (_: Throwable) {
             }
         }
-        val d = detail ?: return null
+        val d = detail
+        if (d == null) {
+            why.append("抖音網頁介面（$id）沒取到：$note。")
+            return null
+        }
         return Result(JSONObject().put("aweme", d), true, false, "抖音網頁介面取得作品資料（$id）")
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     fun grab(ctx: Context, url: String, timeoutMs: Long = 25000): Result? {
         // 抖音分享頁已經沒有影片資料，改走網頁介面；拿不到才用下面的一般方式
-        if (url.contains("douyin.com")) grabDouyin(ctx, url)?.let { return it }
+        val why = StringBuilder()                // 失敗原因要寫進紀錄，不能默默改走舊方式
+        if (url.contains("douyin.com")) grabDouyin(ctx, url, why)?.let { return it }
         val main = Handler(Looper.getMainLooper())
         val latch = CountDownLatch(1)
         val finished = AtomicBoolean(false)
@@ -315,8 +328,11 @@ object BrowserGrab {
             } catch (_: Throwable) {
             }
         }
-        if (page == null && netList.isEmpty()) return null
-        return build(page ?: JSONObject(), netList, ua, url)
+        if (page == null && netList.isEmpty()) {
+            return if (why.isEmpty()) null else Result(JSONObject(), false, false, why.toString())
+        }
+        val r = build(page ?: JSONObject(), netList, ua, url)
+        return if (why.isEmpty()) r else Result(r.json, r.hasMedia, r.login, "$why\n${r.diag}")
     }
 
     private fun build(page: JSONObject, net: List<String>, ua: String, url: String): Result {
