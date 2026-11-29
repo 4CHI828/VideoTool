@@ -129,6 +129,9 @@ fun MainScreen() {
     var showAbout by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<Job?>(null) }
 
+    var newVer by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { thread { Updater.check()?.let { newVer = it.second } } }
+
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -282,6 +285,12 @@ fun MainScreen() {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text("App 版本：${BuildConfig.VERSION_NAME}\n下載引擎（yt-dlp）：$ver\n")
+                    TextButton(onClick = {
+                        thread {
+                            val n = Updater.check()
+                            if (n != null) newVer = n.second else Actions.toast(ctx, "已經是最新版 ${BuildConfig.VERSION_NAME}")
+                        }
+                    }) { Text("檢查 App 更新") }
                     Text("小米／HyperOS 設定（長時間下載不被中斷）：", style = MaterialTheme.typography.titleSmall)
                     Text("1. 設定 → 應用程式 → 影片工具 → 省電策略 → 選「無限制」\n" +
                         "2. 同一頁開啟「自啟動」\n" +
@@ -299,6 +308,25 @@ fun MainScreen() {
                     }
                 }) { Text("開啟 App 設定") }
             }
+        )
+    }
+
+    newVer?.let { v ->
+        AlertDialog(
+            onDismissRequest = { newVer = null },
+            title = { Text("有新版 $v") },
+            text = { Text("目前是 ${BuildConfig.VERSION_NAME}。按「下載」用瀏覽器下載新版 APK，下載完點開安裝（直接覆蓋，不用先移除）。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    newVer = null
+                    try {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.APK_URL + "?v=" + v))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: Throwable) {
+                    }
+                }) { Text("下載") }
+            },
+            dismissButton = { TextButton(onClick = { newVer = null }) { Text("以後再說") } }
         )
     }
 
