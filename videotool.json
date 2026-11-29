@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-29 21:30",
+  "version": "2026-11-29 21:40",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "8bfc2bfb2558a9b9e7cd877b16520ea574f7a2c738a97974b064ed2b31740183",
-  "size": 13746330,
-  "notes": "新增「上傳」分頁：YouTube、Google 雲端硬碟、B 站"
+  "sha256": "e891412711c10e5be69b1319c70c36508a847666b64d1e0d133a8de390ce4a85",
+  "size": 13229208,
+  "notes": "修正登入 Google 出現「錯誤 400：invalid_request」：YouTube 和雲端硬碟改成分兩次授權"
 }

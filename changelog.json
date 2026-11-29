@@ -1,5 +1,11 @@
 [
  {
+  "version": "2026-11-29 21:40",
+  "items": [
+   "修正登入 Google 出現「錯誤 400：invalid_request」：YouTube 和雲端硬碟改成分兩次授權"
+  ]
+ },
+ {
   "version": "2026-11-29 21:30",
   "items": [
    "新增「上傳」分頁：上傳影片到 YouTube、Google 雲端硬碟、B 站，可以一次傳多部、同時傳到多個地方",
