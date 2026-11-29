@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-29 23:00",
+  "version": "2026-11-29 23:59",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "9e4cb7c0e02a9d17627a7c2aa5c767b13a264fa4b7c70db72237bfb9f811dfeb",
-  "size": 13234588,
-  "notes": "Instagram 下載失敗的說明更清楚：分辨「沒有回傳內容」和「觀眾／年齡限制」"
+  "sha256": "920f214c9fbff22ca7de068096601eeebc49e20820cef3d8d0421cd91f9a0f4b",
+  "size": 13235539,
+  "notes": "上傳 YouTube 可以選影片語言（預設中文台灣），附上的字幕標成同一種語言"
 }

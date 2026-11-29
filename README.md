@@ -1,6 +1,6 @@
 # 奇奇828 影片工具 VideoTool
 
-最新版本：**2026-11-29 23:00**
+最新版本：**2026-11-29 23:59**
 
 [📋 更新紀錄](https://4chi828.github.io/VideoTool/changelog.html)
 
