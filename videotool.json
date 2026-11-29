@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-29 22:10",
+  "version": "2026-11-29 23:00",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "8cb452ce122f31add266c24cc4f8e51301b758860dbfae70e131853523eaeda6",
-  "size": 13233863,
-  "notes": "YouTube／雲端硬碟上傳變快：改成一條連線連續傳，斷線可續傳，進度即時更新"
+  "sha256": "9e4cb7c0e02a9d17627a7c2aa5c767b13a264fa4b7c70db72237bfb9f811dfeb",
+  "size": 13234588,
+  "notes": "Instagram 下載失敗的說明更清楚：分辨「沒有回傳內容」和「觀眾／年齡限制」"
 }
