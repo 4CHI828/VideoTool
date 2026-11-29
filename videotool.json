@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-29 19:10",
+  "version": "2026-11-29 21:30",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "a36716b7cd4dd263e322902d16f4326a6acf1b218beb897364ee9dda1bd57348",
-  "size": 13678885,
-  "notes": "Instagram Reels 多一個不用登入的備援方式"
+  "sha256": "8bfc2bfb2558a9b9e7cd877b16520ea574f7a2c738a97974b064ed2b31740183",
+  "size": 13746330,
+  "notes": "新增「上傳」分頁：YouTube、Google 雲端硬碟、B 站"
 }
