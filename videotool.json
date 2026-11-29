@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-29 21:50",
+  "version": "2026-11-29 22:00",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "38c34e231e7105c9ab66823347180e5b4299744e999e3ac5df712c420cda6841",
-  "size": 13231084,
-  "notes": "上傳 YouTube 可以加入播放清單：選現有清單或輸入新名稱（沒有就自動建立）"
+  "sha256": "14f98376d7182da69cc876070e005e5fd01d335c40d0369f80664e9ed5f74910",
+  "size": 13233103,
+  "notes": "上傳時顯示速度、已用和剩餘時間；上傳分頁拿掉用不到的輸出檔名和開始／停止列"
 }
