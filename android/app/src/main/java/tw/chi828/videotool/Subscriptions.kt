@@ -23,11 +23,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.Worker
+import androidx.work.WorkerParameters
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 data class Sub(
@@ -79,6 +88,44 @@ object Subs {
         prefs(ctx).edit().putString("list", arr.toString()).apply()
     }
 
+    /** 背景檢查："wifi"（預設）、"any"（任何網路）、"off" */
+    fun mode(ctx: Context): String = prefs(ctx).getString("background", "wifi") ?: "wifi"
+
+    fun setMode(ctx: Context, value: String) {
+        prefs(ctx).edit().putString("background", value).apply()
+        schedule(ctx)
+    }
+
+    /** 依設定排定（或取消）每 6 小時一次的背景檢查；實際時間由系統決定 */
+    fun schedule(context: Context) {
+        val ctx = context.applicationContext
+        load(ctx)
+        val wm = WorkManager.getInstance(ctx)
+        val mode = mode(ctx)
+        if (mode == "off" || list.isEmpty()) {
+            wm.cancelUniqueWork("subscriptions")
+            return
+        }
+        val net = if (mode == "any") NetworkType.CONNECTED else NetworkType.UNMETERED
+        val work = PeriodicWorkRequestBuilder<SubWorker>(6, TimeUnit.HOURS)
+            .setInitialDelay(1, TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(net).build())
+            .build()
+        wm.enqueueUniquePeriodicWork("subscriptions", ExistingPeriodicWorkPolicy.UPDATE, work)
+    }
+
+    /** 背景排程呼叫（主執行緒）；全部檢查完呼叫 done */
+    fun backgroundCheck(ctx: Context, done: () -> Unit) {
+        load(ctx)
+        val urls = list.map { it.url }
+        if (urls.isEmpty()) {
+            done()
+            return
+        }
+        var left = urls.size
+        for (u in urls) check(ctx, u, background = true) { if (--left == 0) done() }
+    }
+
     fun add(ctx: Context, url: String, recent: Int): Boolean {
         load(ctx)
         if (list.any { it.url == url }) return false
@@ -87,6 +134,7 @@ object Subs {
             sp.getString("aq", "192") ?: "192", recent = recent)
         list.add(s)
         save(ctx)
+        schedule(ctx)
         check(ctx, s.url)
         return true
     }
@@ -94,12 +142,16 @@ object Subs {
     fun remove(ctx: Context, url: String) {
         list.removeAll { it.url == url }
         save(ctx)
+        schedule(ctx)
     }
 
     fun checkDue(ctx: Context) {
         load(ctx)
         val now = System.currentTimeMillis()
-        for (s in list.toList()) if (now - s.last >= EVERY) check(ctx, s.url)
+        // 背景發現新影片但沒辦法自己開始下載時，打開 App 就全部再檢查一次
+        val pending = prefs(ctx).getBoolean("pending", false)
+        if (pending) prefs(ctx).edit().putBoolean("pending", false).apply()
+        for (s in list.toList()) if (pending || now - s.last >= EVERY) check(ctx, s.url)
     }
 
     fun checkAll(ctx: Context) {
@@ -115,16 +167,23 @@ object Subs {
     }
 
     /** 要在主執行緒呼叫 */
-    fun check(context: Context, url: String) {
+    fun check(context: Context, url: String, background: Boolean = false, done: () -> Unit = {}) {
         val ctx = context.applicationContext
-        if (!busy.add(url)) return
+        if (!busy.add(url)) {
+            done()
+            return
+        }
         set(ctx, url) { it.copy(note = "檢查中…") }
         thread {
             var name = ""
             var error = ""
             val items = ArrayList<Triple<String, String, String>>()
             try {
-                while (!Engine.ready.value) Thread.sleep(500)
+                var waited = 0
+                while (!Engine.ready.value) {
+                    if (Engine.message.value.contains("失敗") || waited++ > 600) throw IllegalStateException("下載引擎還沒準備好")
+                    Thread.sleep(500)
+                }
                 Engine.run(ctx, listOf("channel", url)) { ev ->
                     when (ev.optString("ev")) {
                         "channel" -> {
@@ -143,12 +202,14 @@ object Subs {
             }
             main.post {
                 busy.remove(url)
-                apply(ctx, url, name, items, error)
+                apply(ctx, url, name, items, error, background)
+                done()
             }
         }
     }
 
-    private fun apply(ctx: Context, url: String, name: String, items: List<Triple<String, String, String>>, error: String) {
+    private fun apply(ctx: Context, url: String, name: String, items: List<Triple<String, String, String>>, error: String,
+                      background: Boolean) {
         val s = list.firstOrNull { it.url == url } ?: return
         val now = System.currentTimeMillis()
         if (items.isEmpty()) {
@@ -161,27 +222,49 @@ object Subs {
             fresh = items.take(s.recent)
             seen.addAll(items.drop(s.recent).map { it.first })
         }
-        var added = 0
-        for ((_, link, title) in fresh.reversed()) {        // 舊的先下載
-            if (Jobs.add(link, s.fmt, s.vq, s.aq, title) != null) added++
+        val jobs = fresh.reversed().mapNotNull { (_, link, title) -> Jobs.add(link, s.fmt, s.vq, s.aq, title) }  // 舊的先下載
+        var started = true
+        if (jobs.isNotEmpty()) {
+            try {
+                DownloadService.kick(ctx)
+            } catch (_: Throwable) {        // Android 不准 App 在背景開始下載（沒有關掉省電限制時）
+                started = false
+            }
+        }
+        val label = s.name.ifEmpty { name }.ifEmpty { url }
+        if (!started) {
+            // 不記成看過：打開 App 時會重新檢查並下載
+            for (j in jobs) Jobs.remove(j.id)
+            prefs(ctx).edit().putBoolean("pending", true).apply()
+            set(ctx, url) { it.copy(name = it.name.ifEmpty { name }, note = "新影片 ${fresh.size} 部") }
+            Notify.subscription(ctx, url.hashCode(), label, tr("新影片 ${fresh.size} 部") + "　" + tr("點一下開始下載"))
+            return
         }
         val all = (items.map { it.first } + seen).distinct().take(500)
         set(ctx, url) {
             it.copy(name = it.name.ifEmpty { name }, seen = all, last = now, init = false,
                 note = if (fresh.isEmpty()) "沒有新影片" else "新影片 ${fresh.size} 部")
         }
-        if (added > 0) {
-            try {
-                DownloadService.kick(ctx)
-            } catch (_: Throwable) {        // App 已經退到背景：下次打開時會繼續
-            }
-            Actions.toast(ctx, "${name.ifEmpty { url }}：${tr("新影片 $added 部")}")
+        if (jobs.isNotEmpty()) {
+            if (background) Notify.subscription(ctx, url.hashCode(), label, tr("新影片 ${jobs.size} 部") + "　" + tr("開始下載"))
+            else Actions.toast(ctx, "$label：${tr("新影片 ${jobs.size} 部")}")
         }
+    }
+}
+
+/** 系統排程叫起來的背景檢查（App 沒開著也會執行） */
+class SubWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+    override fun doWork(): Result {
+        val latch = CountDownLatch(1)
+        Handler(Looper.getMainLooper()).post { Subs.backgroundCheck(applicationContext) { latch.countDown() } }
+        latch.await(9, TimeUnit.MINUTES)
+        return Result.success()
     }
 }
 
 @Composable
 fun SubscriptionDialog(ctx: Context, onClose: () -> Unit) {
+    var background by remember { mutableStateOf(Subs.mode(ctx)) }
     var url by remember { mutableStateOf("") }
     var recent by remember { mutableStateOf(0) }
     remember { Subs.load(ctx) }
@@ -192,7 +275,16 @@ fun SubscriptionDialog(ctx: Context, onClose: () -> Unit) {
         title = { Text("訂閱頻道") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("打開 App 時會檢查有沒有新影片（每 6 小時最多一次），有的話自動加入下載。剛訂閱時只記下現有的影片。下載格式用訂閱當時主畫面選的格式。",
+                Text("打開 App 和背景定時（約每 6 小時）會檢查有沒有新影片，有的話自動下載並通知。剛訂閱時只記下現有的影片。下載格式用訂閱當時主畫面選的格式。",
+                    style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("背景檢查", style = MaterialTheme.typography.labelMedium)
+                    for ((k, label) in listOf("wifi" to "僅 Wi-Fi", "any" to "任何網路", "off" to "不檢查")) {
+                        FilterChip(selected = background == k, onClick = { background = k; Subs.setMode(ctx, k) },
+                            label = { Text(label) })
+                    }
+                }
+                Text("要在背景自動下載，請把本 App 的省電策略設成「無限制」並允許自啟動；否則只會通知，點通知後才下載。",
                     style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(value = url, onValueChange = { url = it }, singleLine = true,
                     label = { Text("頻道或播放清單網址") }, modifier = Modifier.fillMaxWidth())

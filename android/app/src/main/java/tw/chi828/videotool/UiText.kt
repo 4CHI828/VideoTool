@@ -190,7 +190,11 @@ private val EN: Map<String, String> by lazy {
         "還沒有訂閱任何頻道。" to "No subscriptions yet.", "請貼上頻道或播放清單的網址" to "Paste a channel or playlist link",
         "已經訂閱過了" to "Already subscribed", "檢查中…" to "Checking…", "沒有新影片" to "No new videos",
         "尚未檢查" to "Not checked yet", "讀不到影片清單" to "Could not read the video list",
-        "打開 App 時會檢查有沒有新影片（每 6 小時最多一次），有的話自動加入下載。剛訂閱時只記下現有的影片。下載格式用訂閱當時主畫面選的格式。" to
-            "Checked when you open the app (at most every 6 hours); new videos are queued automatically. Existing videos are only remembered. Uses the format selected when you subscribed.",
+        "打開 App 和背景定時（約每 6 小時）會檢查有沒有新影片，有的話自動下載並通知。剛訂閱時只記下現有的影片。下載格式用訂閱當時主畫面選的格式。" to
+            "Checked when you open the app and in the background (about every 6 hours); new videos are downloaded and you get a notification. Existing videos are only remembered. Uses the format selected when you subscribed.",
+        "背景檢查" to "Background check", "僅 Wi-Fi" to "Wi-Fi only", "任何網路" to "Any network", "不檢查" to "Off",
+        "要在背景自動下載，請把本 App 的省電策略設成「無限制」並允許自啟動；否則只會通知，點通知後才下載。" to
+            "For background downloads set this app's battery policy to No restrictions and allow Autostart; otherwise you only get a notification and it downloads after you tap it.",
+        "點一下開始下載" to "tap to download", "開始下載" to "downloading", "讀取抖音…" to "Reading Douyin…",
     )
 }

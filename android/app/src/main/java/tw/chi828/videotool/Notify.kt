@@ -19,6 +19,23 @@ object Notify {
         nm.createNotificationChannel(NotificationChannel(CH_DONE, tr("下載完成"), NotificationManager.IMPORTANCE_DEFAULT))
     }
 
+    /** 訂閱頻道有新影片 */
+    fun subscription(ctx: Context, id: Int, title: String, text: String) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("subs", tr("訂閱頻道"), NotificationManager.IMPORTANCE_DEFAULT))
+        val n = NotificationCompat.Builder(ctx, "subs")
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setAutoCancel(true)
+            .setContentIntent(openApp(ctx))
+            .build()
+        try {
+            nm.notify(1000 + (id and 0xffff), n)
+        } catch (_: SecurityException) {
+        }
+    }
+
     private fun openApp(ctx: Context): PendingIntent = PendingIntent.getActivity(
         ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT

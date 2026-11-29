@@ -158,7 +158,7 @@ object BrowserGrab {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun grabDouyin(ctx: Context, url: String, why: StringBuilder, timeoutMs: Long = 35000): Result? {
+    fun grabDouyin(ctx: Context, url: String, why: StringBuilder, timeoutMs: Long = 35000): Result? {
         val id = douyinId(url)
         if (id == null) {
             why.append("抖音網頁介面：讀不到作品編號。")
@@ -231,10 +231,10 @@ object BrowserGrab {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    fun grab(ctx: Context, url: String, timeoutMs: Long = 25000): Result? {
+    fun grab(ctx: Context, url: String, timeoutMs: Long = 25000, skipDouyin: Boolean = false): Result? {
         // 抖音分享頁已經沒有影片資料，改走網頁介面；拿不到才用下面的一般方式
         val why = StringBuilder()                // 失敗原因要寫進紀錄，不能默默改走舊方式
-        if (url.contains("douyin.com")) grabDouyin(ctx, url, why)?.let { return it }
+        if (!skipDouyin && url.contains("douyin.com")) grabDouyin(ctx, url, why)?.let { return it }
         val main = Handler(Looper.getMainLooper())
         val latch = CountDownLatch(1)
         val finished = AtomicBoolean(false)

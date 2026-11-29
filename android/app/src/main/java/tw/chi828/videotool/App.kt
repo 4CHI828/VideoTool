@@ -8,5 +8,6 @@ class App : Application() {
         UiPrefs.load(this)
         Notify.createChannels(this)
         Engine.start(this)
+        Subs.schedule(this)
     }
 }

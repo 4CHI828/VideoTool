@@ -249,7 +249,28 @@ class DownloadService : Service() {
             spec.put("tool", job.tool).put("inputs", copies).put("names", JSONArray(job.names))
                 .put("opts", JSONObject(job.opts)).put("extra", extras)
         }
-        var r = runEngine(id, spec, dir, cancel)
+        // 抖音分享頁已經沒有影片資料：直接走網頁介面，不用先跑一輪會失敗的舊流程
+        var direct: Outcome? = null
+        val douyinFirst = job.tool.isEmpty() && siteOf(job.url) == "douyin"
+        if (douyinFirst) {
+            Jobs.update(id) { it.copy(status = "讀取抖音…") }
+            val why = StringBuilder()
+            val g = try {
+                BrowserGrab.grabDouyin(this, job.url, why)
+            } catch (e: Throwable) {
+                why.append("抖音網頁介面出錯：${e.message}。")
+                null
+            }
+            if (g != null) {
+                Jobs.update(id) { it.copy(logs = it.logs + g.diag) }
+                val r2 = runEngine(id, JSONObject(spec.toString()).put("browser", g.json), dir, cancel)
+                if (r2.done || r2.cancelled) direct = r2
+                else Jobs.update(id) { it.copy(logs = it.logs + "✘ ${r2.short}　${r2.raw.take(200)}，改用一般方式再試") }
+            } else {
+                Jobs.update(id) { it.copy(logs = it.logs + "$why 改用一般方式再試") }
+            }
+        }
+        var r = direct ?: if (cancel.exists()) Outcome(false, true, "", "", "", 0, "") else runEngine(id, spec, dir, cancel)
         if (!r.done && !r.cancelled && siteOf(job.url) in browserSites && (Jobs.get(id)?.files?.isEmpty() != false)) {
             // 一般方式失敗 → 用內建瀏覽器打開頁面找影片（不用登入也看得到的內容）
             Jobs.update(id) {
@@ -257,7 +278,7 @@ class DownloadService : Service() {
                     logs = it.logs + "（${r.short.ifEmpty { "一般方式失敗" }}，改用內建瀏覽器再試）")
             }
             val g = try {
-                BrowserGrab.grab(this, job.url)
+                BrowserGrab.grab(this, job.url, skipDouyin = douyinFirst)      // 抖音介面剛試過就不重複
             } catch (e: Throwable) {
                 null
             }
