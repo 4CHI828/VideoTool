@@ -6,9 +6,11 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -362,6 +364,165 @@ def social_download(job):
         emit("file", path=str(out), kind=m["kind"])
 
 
+# ─────────── 內建瀏覽器抓到的網址（App 用手機的瀏覽器元件打開貼文頁面後交給這裡） ───────────
+def _strip_range(u):
+    """Instagram／Facebook 的影片網址常帶 bytestart／byteend（只要一小段），拿掉就是完整檔案"""
+    sp = urllib.parse.urlsplit(u)
+    q = [(k, v) for k, v in urllib.parse.parse_qsl(sp.query, keep_blank_values=True) if k not in ("bytestart", "byteend")]
+    return urllib.parse.urlunsplit((sp.scheme, sp.netloc, sp.path, urllib.parse.urlencode(q), ""))
+
+
+def http_get(url, dest, headers, prog=None):
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=60) as r:
+        total = int(r.headers.get("Content-Length") or 0)
+        got, t0, last = 0, time.time(), 0
+        with open(dest, "wb") as f:
+            while True:
+                if cancelled():
+                    raise KeyboardInterrupt
+                b = r.read(1 << 18)
+                if not b:
+                    break
+                f.write(b)
+                got += len(b)
+                if prog and time.time() - last > 0.4:
+                    last = time.time()
+                    prog(got, total, got / max(0.1, time.time() - t0))
+    return dest
+
+
+def probe(path):
+    try:
+        r = subprocess.run([FFPROBE, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)],
+                           capture_output=True, text=True, timeout=60)
+        js = json.loads(r.stdout or "{}")
+    except Exception:
+        return None
+    st = js.get("streams") or []
+    v = next((x for x in st if x.get("codec_type") == "video" and x.get("codec_name") not in ("mjpeg", "png")), None)
+    a = next((x for x in st if x.get("codec_type") == "audio"), None)
+    try:
+        dur = float((js.get("format") or {}).get("duration") or 0)
+    except ValueError:
+        dur = 0
+    return {"w": int(v.get("width") or 0) if v else 0, "h": int(v.get("height") or 0) if v else 0,
+            "video": bool(v), "audio": bool(a), "dur": dur, "img": bool(st) and not v and not a}
+
+
+def browser_download(job):
+    br = job["browser"]
+    dest = Path(job["out"])
+    title = (br.get("title") or "").strip()
+    for junk in (" | TikTok", " - 抖音", " - 小红书", " • Instagram", " | Facebook", " on Threads", " / X"):
+        title = title.replace(junk, "")
+    title = sc.clean_title(title) if hasattr(sc, "clean_title") else title
+    emit("title", v=title or job["url"])
+    base = sc._safe(title)[:60].rstrip(" ._") or "video"
+    ua = br.get("ua") or sc.UA_MOBILE
+
+    def hdr(c):
+        h = {"User-Agent": ua, "Referer": br.get("referer") or job["url"], "Accept": "*/*"}
+        if c.get("cookie"):
+            h["Cookie"] = c["cookie"]
+        return h
+    tmp = dest / ".browser"
+    tmp.mkdir(parents=True, exist_ok=True)
+    groups = [g for g in (br.get("groups") or []) if g]
+    for gi, group in enumerate(groups):
+        seen, cands = set(), []
+        for c in group:
+            u = _strip_range(c["url"])
+            key = urllib.parse.urlsplit(u).path
+            if key not in seen:
+                seen.add(key)
+                cands.append(dict(c, url=u))
+        cands = cands[:6]
+        status("下載影片…")
+        got = []
+        for i, c in enumerate(cands):
+            if cancelled():
+                raise KeyboardInterrupt
+            if ".m3u8" in c["url"]:
+                out = tmp / f"c{gi}_{i}.mp4"
+                h = hdr(c)
+                r = subprocess.run([FFMPEG, "-v", "error", "-y", "-user_agent", h["User-Agent"], "-headers",
+                                    "".join(f"{k}: {v}\r\n" for k, v in h.items() if k != "User-Agent"),
+                                    "-i", c["url"], "-c", "copy", str(out)], capture_output=True, text=True)
+                if r.returncode != 0:
+                    log(f"  ✘ 串流：{r.stderr.strip()[-120:]}")
+                    continue
+            else:
+                out = tmp / f"c{gi}_{i}.bin"
+                try:
+                    http_get(c["url"], out, hdr(c), lambda a, b, sp, i=i: emit(
+                        "progress", pct=(i + (a / b if b else 0.5)) / len(cands), speed=f"{sc.vt.human_size(sp)}/s"))
+                except KeyboardInterrupt:
+                    raise
+                except Exception as e:
+                    log(f"  ✘ 候選 {i + 1}：{str(e)[:100]}")
+                    continue
+            info = probe(out)
+            if info and (info["video"] or info["audio"]):
+                got.append((out, info))
+        vids = [g for g in got if g[1]["video"]]
+        if not vids:
+            continue
+        best_path, best = max(vids, key=lambda g: (g[1]["w"] * g[1]["h"], g[1]["audio"], g[1]["dur"]))
+        final = sc.unique_path(dest / f"{base}.mp4")
+        if not best["audio"]:
+            auds = [g for g in got if g[1]["audio"] and not g[1]["video"]]
+            if auds:
+                ap = min(auds, key=lambda g: abs(g[1]["dur"] - best["dur"]))[0]
+                status("合併影音…")
+                r = subprocess.run([FFMPEG, "-v", "error", "-y", "-i", str(best_path), "-i", str(ap), "-map", "0:v:0",
+                                    "-map", "1:a:0", "-c", "copy", "-movflags", "+faststart", str(final)],
+                                   capture_output=True, text=True)
+                if r.returncode != 0:
+                    raise RuntimeError("影音合併失敗：" + r.stderr.strip()[-200:])
+            else:
+                log("⚠ 只抓到畫面，沒有找到聲音")
+                os.replace(best_path, final)
+        else:
+            r = subprocess.run([FFMPEG, "-v", "error", "-y", "-i", str(best_path), "-c", "copy", "-map", "0",
+                                "-movflags", "+faststart", str(final)], capture_output=True, text=True)
+            if r.returncode != 0:
+                os.replace(best_path, final)
+        shutil.rmtree(tmp, ignore_errors=True)
+        make_compatible(str(final))
+        emit("file", path=str(final), kind="video")
+        return
+    if groups:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise RuntimeError("內建瀏覽器找到影片網址，但下載不下來（網站拒絕或影片已失效）")
+    imgs = []
+    for u in br.get("images") or []:
+        if u not in imgs:
+            imgs.append(u)
+    n = 0
+    for i, u in enumerate(imgs[:30]):
+        if cancelled():
+            raise KeyboardInterrupt
+        out = tmp / f"img{i}"
+        try:
+            http_get(u, out, hdr({"cookie": br.get("img_cookie", "")}))
+        except Exception as e:
+            log(f"  ✘ 照片 {i + 1}：{str(e)[:100]}")
+            continue
+        info = probe(out)
+        if not info or (info["w"] and info["w"] < 400 and info["h"] < 400) or out.stat().st_size < 15000:
+            continue
+        head = out.read_bytes()[:16]
+        ext = "png" if head.startswith(b"\x89PNG") else "webp" if head[8:12] == b"WEBP" else "jpg"
+        n += 1
+        final = sc.unique_path(dest / f"{base}_{n}.{ext}")
+        os.replace(out, final)
+        emit("file", path=str(final), kind="photo")
+    shutil.rmtree(tmp, ignore_errors=True)
+    if not n:
+        raise RuntimeError("內建瀏覽器也找不到影片或照片" + ("（網站要求登入）" if br.get("login") else ""))
+
+
 def douyin_ytdlp(job):
     url = sc.clean_url(job["url"])
     if "v.douyin.com" in url:
@@ -379,6 +540,10 @@ def douyin_ytdlp(job):
 def run_job(job):
     job["url"] = sc.clean_url(job["url"])
     CUR_URL[0] = job["url"]
+    if job.get("browser"):
+        Path(job["out"]).mkdir(parents=True, exist_ok=True)
+        browser_download(job)
+        return
     Path(job["out"]).mkdir(parents=True, exist_ok=True)
     if sc.social_kind(job["url"]) and sc.social_kind(job["url"]) != "ig_profile":
         try:

@@ -144,17 +144,18 @@ class DownloadService : Service() {
         }
     }
 
-    private fun runJob(id: Int) {
-        val job = Jobs.get(id) ?: return
-        val dir = File(cacheDir, "jobs/$id")
-        dir.deleteRecursively()
+    private class Outcome(
+        val done: Boolean, val cancelled: Boolean, val short: String, val detail: String,
+        val raw: String, val code: Int, val stderr: String,
+    )
+
+    private val browserSites = setOf("instagram", "facebook", "threads", "x", "douyin", "xhs", "tiktok")
+
+    private fun runEngine(id: Int, spec: JSONObject, dir: File, cancel: File): Outcome {
         val out = File(dir, "out")
+        out.deleteRecursively()
         out.mkdirs()
-        val cancel = cancelFile(this, id)
-        cancel.delete()
-        val spec = JSONObject()
-            .put("url", job.url).put("fmt", job.fmt).put("vq", job.vq).put("aq", job.aq)
-            .put("out", out.absolutePath)
+        spec.put("out", out.absolutePath)
         val specFile = File(dir, "job.json")
         specFile.writeText(spec.toString())
         var done = false
@@ -196,30 +197,65 @@ class DownloadService : Service() {
             -1 to (e.message ?: e.toString())
         }
         procs.remove(id)
+        return Outcome(done, cancelled || cancel.exists(), errShort, errDetail, errRaw, code, stderr)
+    }
+
+    private fun runJob(id: Int) {
+        val job = Jobs.get(id) ?: return
+        val dir = File(cacheDir, "jobs/$id")
         dir.deleteRecursively()
-        val wasCancel = cancelled || cancel.exists()
+        dir.mkdirs()
+        val cancel = cancelFile(this, id)
+        cancel.delete()
+        val spec = JSONObject()
+            .put("url", job.url).put("fmt", job.fmt).put("vq", job.vq).put("aq", job.aq)
+        var r = runEngine(id, spec, dir, cancel)
+        if (!r.done && !r.cancelled && siteOf(job.url) in browserSites && (Jobs.get(id)?.files?.isEmpty() != false)) {
+            // 一般方式失敗 → 用內建瀏覽器打開頁面找影片（不用登入也看得到的內容）
+            Jobs.update(id) {
+                it.copy(status = "改用內建瀏覽器讀取…", pct = 0f, speed = "",
+                    logs = it.logs + "（${r.short.ifEmpty { "一般方式失敗" }}，改用內建瀏覽器再試）")
+            }
+            val g = try {
+                BrowserGrab.grab(this, job.url)
+            } catch (e: Throwable) {
+                null
+            }
+            if (cancel.exists()) {
+                r = Outcome(false, true, "", "", "", 0, "")
+            } else if (g != null && g.hasMedia) {
+                val r2 = runEngine(id, JSONObject(spec.toString()).put("browser", g.json), dir, cancel)
+                if (r2.done || r2.cancelled) r = r2
+                else Jobs.update(id) { it.copy(logs = it.logs + "✘ 內建瀏覽器：${r2.short}　${r2.raw.take(200)}") }
+            } else {
+                Jobs.update(id) {
+                    it.copy(logs = it.logs + if (g?.login == true) "✘ 內建瀏覽器：網站要求登入" else "✘ 內建瀏覽器也找不到影片")
+                }
+            }
+        }
+        dir.deleteRecursively()
         cancel.delete()
         when {
-            wasCancel -> Jobs.update(id) { it.copy(state = JobState.CANCEL, status = "已取消", speed = "") }
-            done -> {
+            r.cancelled -> Jobs.update(id) { it.copy(state = JobState.CANCEL, status = "已取消", speed = "") }
+            r.done -> {
                 okCount.incrementAndGet()
                 Jobs.update(id) {
                     it.copy(state = JobState.DONE, pct = 1f, speed = "",
                         status = if (it.files.isEmpty()) "完成（沒有新檔案）" else "✔ 完成 ${it.files.size} 個檔案")
                 }
             }
-            errShort.isNotEmpty() -> {
+            r.short.isNotEmpty() -> {
                 failCount.incrementAndGet()
                 Jobs.update(id) {
-                    it.copy(state = JobState.FAIL, status = "✘ $errShort", speed = "", short = errShort,
-                        detail = errDetail, raw = errRaw)
+                    it.copy(state = JobState.FAIL, status = "✘ ${r.short}", speed = "", short = r.short,
+                        detail = r.detail, raw = r.raw)
                 }
             }
             else -> {
                 failCount.incrementAndGet()
                 Jobs.update(id) {
                     it.copy(state = JobState.FAIL, status = "✘ 引擎異常結束", speed = "", short = "引擎異常結束",
-                        detail = "下載引擎意外停止（代碼 $code）。請把下面的訊息貼給開發者。", raw = stderr)
+                        detail = "下載引擎意外停止（代碼 ${r.code}）。請把下面的訊息貼給開發者。", raw = r.stderr)
                 }
             }
         }
