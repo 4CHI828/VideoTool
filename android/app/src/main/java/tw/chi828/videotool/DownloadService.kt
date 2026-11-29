@@ -218,15 +218,23 @@ class DownloadService : Service() {
             // 引擎只能讀一般檔案：先把選到的檔案複製到暫存區（做完會一起刪掉）
             Jobs.update(id) { it.copy(status = "讀取檔案…") }
             val copies = JSONArray()
+            val extras = JSONObject()
             try {
                 val inDir = File(dir, "in").apply { mkdirs() }
-                job.inputs.forEachIndexed { i, s ->
-                    val ext = job.names.getOrElse(i) { "" }.substringAfterLast('.', "mp4")
-                    val f = File(inDir, "$i.$ext")
-                    contentResolver.openInputStream(Uri.parse(s))?.use { input ->
+                fun copy(uri: String, name: String, base: String): String {
+                    val f = File(inDir, "$base.${name.substringAfterLast('.', "mp4")}")
+                    contentResolver.openInputStream(Uri.parse(uri))?.use { input ->
                         f.outputStream().use { input.copyTo(it, 1 shl 20) }
                     } ?: throw IOException("打不開檔案")
-                    copies.put(f.absolutePath)
+                    return f.absolutePath
+                }
+                job.inputs.forEachIndexed { i, s -> copies.put(copy(s, job.names.getOrElse(i) { "" }, "$i")) }
+                // 背景、片頭片尾、浮水印圖片等附加檔案
+                val opts = JSONObject(job.opts)
+                val files = opts.optJSONObject("extra") ?: JSONObject()
+                for (k in files.keys()) {
+                    val name = opts.optJSONObject("extraNames")?.optString(k) ?: ""
+                    extras.put(k, copy(files.getString(k), name, "x_$k"))
                 }
             } catch (e: Exception) {
                 failCount.incrementAndGet()
@@ -238,7 +246,7 @@ class DownloadService : Service() {
                 return
             }
             spec.put("tool", job.tool).put("inputs", copies).put("names", JSONArray(job.names))
-                .put("opts", JSONObject(job.opts))
+                .put("opts", JSONObject(job.opts)).put("extra", extras)
         }
         var r = runEngine(id, spec, dir, cancel)
         if (!r.done && !r.cancelled && siteOf(job.url) in browserSites && (Jobs.get(id)?.files?.isEmpty() != false)) {

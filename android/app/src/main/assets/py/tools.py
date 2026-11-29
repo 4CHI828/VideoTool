@@ -1,4 +1,5 @@
-"""手機版影片工具：壓縮、轉 MP3、剪輯、合併。由 engine.py 呼叫，E 是 engine 模組（回報進度、取消、ffmpeg 路徑）。"""
+"""手機版影片工具：壓縮、轉 MP3、剪輯、合併、直橫轉換、綠幕去背、剪掉靜音、批次片頭片尾。
+由 engine.py 呼叫，E 是 engine 模組（回報進度、取消、ffmpeg 路徑）。"""
 import json
 import re
 import subprocess
@@ -48,11 +49,13 @@ def seconds(text):
     return total
 
 
-def ffmpeg(E, args, out, dur, label):
-    """執行 ffmpeg，回報百分比和剩餘時間；失敗丟例外，取消丟 KeyboardInterrupt"""
+def ffmpeg(E, args, out, dur, label, analyze=None):
+    """執行 ffmpeg，回報百分比和剩餘時間；失敗丟例外，取消丟 KeyboardInterrupt。
+    analyze＝只分析不輸出影片：給暫存紀錄檔路徑，回傳 ffmpeg 的完整訊息"""
     E.status(label)
-    cmd = [E.FFMPEG, "-hide_banner", "-v", "error", "-y"] + args + ["-progress", "pipe:1", "-nostats", str(out)]
-    errlog = Path(str(out) + ".log")
+    cmd = [E.FFMPEG, "-hide_banner", "-v", "info" if analyze else "error", "-y"] + args + \
+        ["-progress", "pipe:1", "-nostats"] + (["-f", "null", "-"] if analyze else [str(out)])
+    errlog = Path(analyze or (str(out) + ".log"))
     with open(errlog, "w", encoding="utf-8") as err:
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, stdin=subprocess.DEVNULL, text=True)
         t0, last = time.time(), 0
@@ -72,11 +75,17 @@ def ffmpeg(E, args, out, dur, label):
                     left = f"剩 {m:02d}:{s:02d}"
                 E.emit("progress", pct=pct, speed=left)
         rc = p.wait()
-    msg = errlog.read_text("utf-8", "replace").strip()[-300:]
+    full = errlog.read_text("utf-8", "replace")
+    msg = full.strip()[-300:]
     errlog.unlink(missing_ok=True)
     if E.cancelled():
-        Path(out).unlink(missing_ok=True)
+        if not analyze:
+            Path(out).unlink(missing_ok=True)
         raise KeyboardInterrupt
+    if analyze:
+        if rc != 0:
+            raise RuntimeError(f"分析失敗：{msg or rc}")
+        return full
     if rc != 0 or not Path(out).is_file() or Path(out).stat().st_size == 0:
         Path(out).unlink(missing_ok=True)
         raise RuntimeError(f"處理失敗：{msg or rc}")
@@ -183,6 +192,176 @@ def merge(E, sources, out_dir, name, opts):
     return out
 
 
+# ───────────── 直式／橫式轉換 ─────────────
+ORIENTS = {"wide": (1920, 1080), "tall": (1080, 1920), "square": (1080, 1080)}
+
+
+def orient(E, src, out_dir, name, opts):
+    i = info(E, src)
+    if not i["v"]:
+        raise RuntimeError("這個檔案沒有畫面。")
+    W, H = ORIENTS.get(opts.get("target"), ORIENTS["wide"])
+    style = opts.get("style") or "blur"
+    if style == "blur":                           # 兩邊用模糊的畫面填滿
+        graph = (f"[0:v]split=2[a][b];[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+                 f"scale={W // 4}:{H // 4},boxblur=6:2,scale={W}:{H},eq=brightness=-0.06[bg];"
+                 f"[b]scale={W}:{H}:force_original_aspect_ratio=decrease,setsar=1[fg];"
+                 f"[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[v]")
+    else:
+        color = "white" if style == "white" else "black"
+        graph = (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=decrease,setsar=1,"
+                 f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color={color},format=yuv420p[v]")
+    out = E.sc.unique_path(out_dir / f"{name}_{W}x{H}.mp4")
+    encode(E, ["-i", str(src)], ["-filter_complex", graph, "-map", "[v]", "-map", "0:a:0?"], out, i["dur"],
+           "轉換畫面中…", "8M", "22")
+    return out
+
+
+# ───────────── 綠幕／藍幕去背 ─────────────
+def chroma(E, src, out_dir, name, opts, extra):
+    i = info(E, src)
+    if not i["v"]:
+        raise RuntimeError("這個檔案沒有畫面。")
+    W, H = i["w"] // 2 * 2, i["h"] // 2 * 2
+    blue = opts.get("key") == "blue"
+    sim = {"low": 0.10, "mid": 0.18, "high": 0.28}.get(opts.get("strength"), 0.18)
+    key = f"colorkey={'0x0047BB' if blue else '0x00B140'}:{sim}:0.08,despill=type={'blue' if blue else 'green'}"
+    bg = opts.get("bg") or "black"
+    if bg in ("image", "video"):
+        if not extra.get("bg"):
+            raise RuntimeError("請先選背景圖片或背景影片。")
+        back = (["-loop", "1"] if bg == "image" else ["-stream_loop", "-1"]) + ["-i", str(extra["bg"])]
+    else:
+        back = ["-f", "lavfi", "-i", f"color=c={'white' if bg == 'white' else 'black'}:s={W}x{H}:r=30"]
+    graph = (f"[1:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1[bg];"
+             f"[0:v]scale={W}:{H},setsar=1,{key}[fg];[bg][fg]overlay=0:0:shortest=1,format=yuv420p[v]")
+    out = E.sc.unique_path(out_dir / f"{name}_去背.mp4")
+    encode(E, ["-i", str(src)] + back,
+           ["-filter_complex", graph, "-map", "[v]", "-map", "0:a:0?", "-t", f"{i['dur']:.3f}"], out, i["dur"],
+           "去背中…", "8M", "22")
+    return out
+
+
+# ───────────── 自動剪掉無聲片段 ─────────────
+def keep_ranges(log, dur, pad=0.15):
+    """silencedetect 的訊息 → (無聲段數, 要保留的 (開始, 結束) 清單)"""
+    silences, start = [], None
+    for line in log.splitlines():
+        m = re.search(r"silence_start: (-?[\d.]+)", line)
+        if m:
+            start = max(0.0, float(m.group(1)))
+        m = re.search(r"silence_end: ([\d.]+)", line)
+        if m and start is not None:
+            silences.append((start, float(m.group(1))))
+            start = None
+    if start is not None:
+        silences.append((start, dur))
+    keep, t = [], 0.0
+    for a, b in silences:
+        if a + pad > t:
+            keep.append((t, a + pad))
+        t = max(t, b - pad)
+    if t < dur:
+        keep.append((t, dur))
+    return len(silences), [(max(0.0, a), min(dur, b)) for a, b in keep if b - a > 0.05]
+
+
+def cut_silence(E, src, out_dir, name, opts):
+    i = info(E, src)
+    if not i["a"]:
+        raise RuntimeError("這個檔案沒有聲音，無法判斷哪裡沒講話。")
+    db = {"normal": -35, "loose": -28, "strict": -45}.get(opts.get("noise"), -35)
+    min_len = max(0.3, float(opts.get("minlen") or 0.8))
+    log = ffmpeg(E, ["-i", str(src), "-vn", "-af", f"silencedetect=noise={db}dB:d={min_len:g}"], "-", i["dur"],
+                 "分析聲音中…", analyze=out_dir / "silence.log")
+    found, keep = keep_ranges(log, i["dur"])
+    new_dur = sum(b - a for a, b in keep)
+    if not found or not keep or i["dur"] - new_dur < 0.2:
+        raise RuntimeError("沒有找到可以剪掉的無聲片段（判斷標準改「寬鬆」，或把最短無聲時間調短）。")
+    video = bool(i["v"])
+    parts, seq = [], ""
+    for k, (a, b) in enumerate(keep):
+        if video:
+            parts.append(f"[0:v:0]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[v{k}]")
+        parts.append(f"[0:a:0]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[a{k}]")
+        seq += (f"[v{k}]" if video else "") + f"[a{k}]"
+    parts.append(f"{seq}concat=n={len(keep)}:v={int(video)}:a=1" + ("[v][a]" if video else "[a]"))
+    graph = ";".join(parts)
+    if len(graph) > 120000:                       # 指令列長度有上限
+        raise RuntimeError("停頓的段落太多，請把「最短無聲時間」調長一點再試。")
+    E.log(f"找到 {found} 段無聲，剪掉約 {i['dur'] - new_dur:.0f} 秒")
+    if video:
+        out = E.sc.unique_path(out_dir / f"{name}_剪掉靜音.mp4")
+        encode(E, ["-i", str(src)], ["-filter_complex", graph, "-map", "[v]", "-map", "[a]"], out, new_dur,
+               "剪掉靜音中…", "8M", "22")
+    else:
+        out = E.sc.unique_path(out_dir / f"{name}_剪掉靜音.mp3")
+        ffmpeg(E, ["-i", str(src), "-filter_complex", graph, "-map", "[a]", "-c:a", "libmp3lame", "-b:a", "192k"],
+               out, new_dur, "剪掉靜音中…")
+    return out
+
+
+# ───────────── 批次加片頭片尾／浮水印 ─────────────
+CORNERS = {"tl": "{m}:{m}", "tr": "W-w-{m}:{m}", "bl": "{m}:H-h-{m}", "br": "W-w-{m}:H-h-{m}"}
+
+
+def brand_one(E, src, out_dir, name, opts, extra, label):
+    i = info(E, src)
+    if not i["v"]:
+        raise RuntimeError("不是影片。")
+    W, H, fps = i["w"] // 2 * 2, i["h"] // 2 * 2, i["fps"]
+    inputs, graph, seq, total, parts = [], [], "", 0.0, 0
+    logo = extra.get("logo")
+    for kind, path in (("intro", extra.get("intro")), ("main", src), ("outro", extra.get("outro"))):
+        if not path:
+            continue
+        x = i if kind == "main" else info(E, path)
+        if not x["v"]:
+            raise RuntimeError("片頭和片尾要是影片。")
+        inputs += ["-i", str(path)]
+        graph.append(f"[{parts}:v:0]scale={W}:{H}:force_original_aspect_ratio=decrease,"
+                     f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps:.3f},format=yuv420p[v{kind}]")
+        if x["a"]:
+            graph.append(f"[{parts}:a:0]aresample=48000,aformat=channel_layouts=stereo,apad,"
+                         f"atrim=0:{x['dur']:.3f}[a{kind}]")
+        else:
+            graph.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{x['dur']:.3f}[a{kind}]")
+        seq += f"[v{kind}][a{kind}]"
+        total += x["dur"]
+        parts += 1
+    if logo:                                      # 浮水印只加在正片上
+        inputs += ["-i", str(logo)]
+        pos = CORNERS.get(opts.get("position"), CORNERS["br"]).format(m=max(8, min(W, H) * 3 // 100))
+        graph.append(f"[{parts}:v]scale={max(16, W * 15 // 100)}:-1,format=rgba,colorchannelmixer=aa=0.8[wm];"
+                     f"[vmain][wm]overlay={pos},format=yuv420p[vmw]")
+        seq = seq.replace("[vmain]", "[vmw]")
+    graph.append(f"{seq}concat=n={parts}:v=1:a=1[v][a]")
+    out = E.sc.unique_path(out_dir / f"{name}_成品.mp4")
+    encode(E, inputs, ["-filter_complex", ";".join(graph), "-map", "[v]", "-map", "[a]"], out, total, label,
+           "8M" if min(W, H) > 720 else "5M", "22")
+    return out
+
+
+def brand(E, sources, out_dir, names, opts, extra):
+    if not any(extra.get(k) for k in ("intro", "outro", "logo")):
+        raise RuntimeError("請至少選片頭、片尾或浮水印圖片其中一項。")
+    ok, errors = 0, []
+    for k, (src, original) in enumerate(zip(sources, names), 1):
+        name = E.sc._safe(Path(original).stem)[:60].rstrip(" ._") or "video"
+        try:
+            out = brand_one(E, src, out_dir, name, opts, extra, f"處理第 {k}/{len(sources)} 個…")
+        except RuntimeError as e:                 # 一個失敗不影響其他的
+            errors.append(f"{original}：{e}")
+            E.log(f"✘ {errors[-1][:200]}")
+            continue
+        E.emit("file", path=str(out), kind="video")
+        ok += 1
+    if not ok:
+        raise RuntimeError("全部處理失敗：" + errors[0][:200])
+    if errors:
+        E.log(f"完成 {ok} 個，失敗 {len(errors)} 個")
+
+
 def run(job, E):
     out_dir = Path(job["out"])
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -194,10 +373,16 @@ def run(job, E):
     names = job.get("names") or [s.name for s in sources]
     name = E.sc._safe(Path(names[0]).stem)[:60].rstrip(" ._") or "video"
     E.emit("title", v=names[0] if len(names) == 1 else f"{names[0]} 等 {len(names)} 個")
+    extra = {k: Path(v) for k, v in (job.get("extra") or {}).items()}
+    if tool == "brand":
+        brand(E, sources, out_dir, names, opts, extra)
+        return
     if tool == "merge":
         out = merge(E, sources, out_dir, name, opts)
+    elif tool == "chroma":
+        out = chroma(E, sources[0], out_dir, name, opts, extra)
     else:
-        fn = {"compress": compress, "mp3": to_mp3, "cut": cut}.get(tool)
+        fn = {"compress": compress, "mp3": to_mp3, "cut": cut, "orient": orient, "silence": cut_silence}.get(tool)
         if not fn:
             raise RuntimeError(f"不認識的工具：{tool}")
         out = fn(E, sources[0], out_dir, name, opts)
