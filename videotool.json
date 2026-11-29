@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-29 22:00",
+  "version": "2026-11-29 22:10",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "14f98376d7182da69cc876070e005e5fd01d335c40d0369f80664e9ed5f74910",
-  "size": 13233103,
-  "notes": "上傳時顯示速度、已用和剩餘時間；上傳分頁拿掉用不到的輸出檔名和開始／停止列"
+  "sha256": "8cb452ce122f31add266c24cc4f8e51301b758860dbfae70e131853523eaeda6",
+  "size": 13233863,
+  "notes": "YouTube／雲端硬碟上傳變快：改成一條連線連續傳，斷線可續傳，進度即時更新"
 }
