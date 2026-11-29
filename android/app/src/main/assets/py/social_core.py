@@ -70,6 +70,9 @@ def run(cmd, **kw):
 
 def clean_url(url):
     url = url.strip().rstrip(".,;)")
+    m = re.match(r"https?://(?:www\.|m\.)?instagram\.com/(?:[\w.]+/)?(p|reels?|tv)/([\w-]+)", url)
+    if m:       # 分享連結後面的追蹤參數（igsh、fqnt…）拿掉
+        return f"https://www.instagram.com/{'reel' if m.group(1).startswith('reel') else m.group(1)}/{m.group(2)}/"
     m = re.search(r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/)|youtu\.be/)([A-Za-z0-9_-]{11})", url)
     if m and ("list=" not in url or re.search(r"[?&]list=(?:RD|UL)", url)):
         return f"https://www.youtube.com/watch?v={m.group(1)}"

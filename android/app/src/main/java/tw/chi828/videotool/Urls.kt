@@ -9,8 +9,17 @@ object Urls {
             "(?:/(?:videos|shorts|streams|featured|playlists)?)?/?(?:[?#].*)?$", RegexOption.IGNORE_CASE
     )
 
+    private val IG = Regex("https?://(?:www\\.|m\\.)?instagram\\.com/(?:[\\w.]+/)?(p|reels?|tv)/([\\w-]+)")
+
+    /** 拿掉分享連結的追蹤參數 */
+    fun clean(u: String): String {
+        val m = IG.find(u) ?: return u
+        val kind = if (m.groupValues[1].startsWith("reel")) "reel" else m.groupValues[1]
+        return "https://www.instagram.com/$kind/${m.groupValues[2]}/"
+    }
+
     fun extract(text: String): List<String> =
-        URL_RE.findAll(text).map { it.value.trimEnd('.', ',', ')', '!', '?') }.distinct().toList()
+        URL_RE.findAll(text).map { clean(it.value.trimEnd('.', ',', ')', '!', '?')) }.distinct().toList()
 
     private fun isYouTube(u: String) = Regex("youtube\\.com|youtu\\.be", RegexOption.IGNORE_CASE).containsMatchIn(u)
 
