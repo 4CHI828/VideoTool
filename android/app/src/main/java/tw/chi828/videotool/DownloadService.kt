@@ -109,7 +109,9 @@ class DownloadService : Service() {
             val site = siteOf(j.url)
             if (running.values.count { it == site } >= MAX_SITE) continue
             running[j.id] = site
-            Jobs.update(j.id) { it.copy(state = JobState.RUN, status = "準備中…", pct = 0f) }
+            Jobs.update(j.id) {
+                it.copy(state = JobState.RUN, status = "準備中…", pct = 0f, startedAt = System.currentTimeMillis())
+            }
             pool.execute {
                 try {
                     runJob(j.id)
@@ -135,7 +137,8 @@ class DownloadService : Service() {
         val run = Jobs.list.value.filter { it.state == JobState.RUN }
         val wait = Jobs.list.value.count { it.state == JobState.WAIT }
         val title = if (run.size == 1) run[0].title else "下載中 ${run.size} 個" + if (wait > 0) "，等待 $wait 個" else ""
-        val text = if (run.size == 1) "${run[0].status}  ${run[0].speed}" else run.joinToString("、") { it.title.take(12) }
+        val text = if (run.size == 1) "${run[0].status}  ${run[0].speed}  已用 ${clock(now - run[0].startedAt)}"
+            else run.joinToString("、") { it.title.take(12) }
         val pct = if (run.isEmpty()) -1 else (run.map { it.pct }.average() * 100).toInt()
         try {
             getSystemService(NotificationManager::class.java)
@@ -241,8 +244,9 @@ class DownloadService : Service() {
             r.done -> {
                 okCount.incrementAndGet()
                 Jobs.update(id) {
+                    val used = "（用時 ${clock(System.currentTimeMillis() - it.startedAt)}）"
                     it.copy(state = JobState.DONE, pct = 1f, speed = "",
-                        status = if (it.files.isEmpty()) "完成（沒有新檔案）" else "✔ 完成 ${it.files.size} 個檔案")
+                        status = if (it.files.isEmpty()) "完成（沒有新檔案）$used" else "✔ 完成 ${it.files.size} 個檔案$used")
                 }
             }
             r.short.isNotEmpty() -> {

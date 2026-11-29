@@ -24,7 +24,15 @@ data class Job(
     val raw: String = "",
     val files: List<SavedFile> = emptyList(),
     val logs: List<String> = emptyList(),
+    val startedAt: Long = 0L,
 )
+
+/** 毫秒 → 00:45 或 1:02:05 */
+fun clock(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    val mmss = "%02d:%02d".format(s / 60 % 60, s % 60)
+    return if (s >= 3600) "${s / 3600}:$mmss" else mmss
+}
 
 object Jobs {
     val list = MutableStateFlow<List<Job>>(emptyList())

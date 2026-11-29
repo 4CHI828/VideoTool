@@ -373,6 +373,14 @@ fun JobCard(
         JobState.RUN -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
+    // 下載中每秒更新一次「已用時間」（進度沒回報時時間也要走）
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(j.id, j.state) {
+        while (j.state == JobState.RUN) {
+            now = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1000)
+        }
+    }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Text(j.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
@@ -392,6 +400,10 @@ fun JobCard(
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(when (j.fmt) { "mp3" -> "MP3"; "both" -> "MP3+MP4"; else -> "MP4" },
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (j.state == JobState.RUN && j.startedAt > 0) {
+                Text("已用 ${clock(now - j.startedAt)}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 when (j.state) {

@@ -1438,9 +1438,14 @@ ERRORS = [
     (("http error 567", "unknown status"), "B 站伺服器拒絕",
      "B 站（Bilibili）的影片伺服器拒絕了下載（567）。通常是分配到的 CDN 節點不接受台灣的連線，程式已自動換其他節點重試仍失敗。"
      "請過幾分鐘再試、把「同時下載」調成 1，或放入登入 B 站後匯出的 cookies.txt。"),
+    (("instagram sent an empty media response",), "IG 沒有給內容",
+     "Instagram 沒有回傳這則貼文的內容。可能是：貼文已刪除或不公開、只開放給登入的人看，"
+     "或 Instagram 暫時擋下未登入的連線。請先在 Instagram App 確認這則貼文還看得到。"
+     "電腦版：把登入 Instagram 後匯出的 cookies.txt 放在程式資料夾再試。"),
     (("isn't available to everyone", "is not available to everyone", "certain audiences", "restricted to adults",
       "age-restricted on instagram"), "受眾限制（需登入）",
      "發文者把這則貼文設成只給特定觀眾看（例如限成人或特定地區），沒有登入就看不到。"
+     "已經登入還是不行的話，可能是這個帳號不在允許的觀眾範圍（例如年齡設定），請用 Instagram App 確認看不看得到。"
      "請在瀏覽器登入 Instagram，用擴充功能（例如 Get cookies.txt LOCALLY）匯出 cookies.txt，放在程式資料夾後再試。"),
     (("unable to obtain file audio codec", "does not contain any audio", "no audio stream",
       "output file does not contain any stream", "output file #0 does not contain any stream"), "影片沒有聲音",

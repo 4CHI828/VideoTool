@@ -16,6 +16,8 @@ import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -108,8 +110,118 @@ object BrowserGrab {
     fun userAgent(ctx: Context): String = WebSettings.getDefaultUserAgent(ctx)
         .replace("; wv", "").replace(Regex("Version/\\d+\\.\\d+ "), "")
 
+    private const val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+    /** 在抖音網頁裡呼叫它自己的作品資料介面（網頁會自己加上簽章）。和電腦版的背景瀏覽器做法相同 */
+    private const val DOUYIN_JS = """
+(function(id){
+  if(location.hostname.indexOf('douyin.com')<0) return '';
+  if(window.__vtd) return window.__vtd;
+  if(!window.__vtbusy){
+    window.__vtbusy=true;
+    var q='device_platform=webapp&aid=6383&channel=channel_pc_web&aweme_id='+id+
+      '&pc_client_type=1&version_code=190500&version_name=19.5.0';
+    fetch('/aweme/v1/web/aweme/detail/?'+q,{credentials:'include'})
+      .then(function(r){return r.text();})
+      .then(function(t){
+        try{ var d=JSON.parse(t).aweme_detail; if(d) window.__vtd=JSON.stringify(d); }catch(e){}
+        window.__vtbusy=false;
+      })
+      .catch(function(){window.__vtbusy=false;});
+  }
+  return '';
+})
+"""
+
+    private val DOUYIN_ID = Regex("(?:/(?:video|note|slides)/|modal_id=|item_ids?=)(\\d+)")
+
+    /** 分享短網址 → 作品編號（跟著轉址走） */
+    private fun douyinId(url: String): String? {
+        DOUYIN_ID.find(url)?.let { return it.groupValues[1] }
+        return try {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.connectTimeout = 15000
+            c.readTimeout = 15000
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X)")
+            try {
+                c.responseCode
+                DOUYIN_ID.find(c.url.toString())?.groupValues?.get(1)
+            } finally {
+                c.disconnect()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun grabDouyin(ctx: Context, url: String, timeoutMs: Long = 35000): Result? {
+        val id = douyinId(url) ?: return null
+        val main = Handler(Looper.getMainLooper())
+        val latch = CountDownLatch(1)
+        val finished = AtomicBoolean(false)
+        var web: WebView? = null
+        var detail: JSONObject? = null
+
+        fun finish() {
+            if (finished.compareAndSet(false, true)) latch.countDown()
+        }
+
+        main.post {
+            try {
+                val w = WebView(ctx.applicationContext)
+                web = w
+                w.settings.javaScriptEnabled = true
+                w.settings.domStorageEnabled = true
+                w.settings.userAgentString = DESKTOP_UA
+                w.settings.useWideViewPort = true
+                CookieManager.getInstance().setAcceptCookie(true)
+                w.measure(View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY))
+                w.layout(0, 0, 1920, 1080)
+                w.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                        val s = request.url.scheme ?: ""
+                        return !(s == "http" || s == "https")
+                    }
+                }
+                w.loadUrl("https://www.douyin.com/video/$id")
+                lateinit var tick: Runnable
+                tick = Runnable {
+                    if (finished.get()) return@Runnable
+                    w.evaluateJavascript("$DOUYIN_JS(\"$id\")") { res ->
+                        try {
+                            val s = JSONTokener(res).nextValue() as String
+                            if (s.isNotEmpty()) detail = JSONObject(s)
+                        } catch (_: Throwable) {
+                        }
+                        if (detail != null) finish() else if (!finished.get()) main.postDelayed(tick, 2000)
+                    }
+                }
+                main.postDelayed(tick, 3000)
+                main.postDelayed({ finish() }, timeoutMs)
+            } catch (e: Throwable) {
+                finish()
+            }
+        }
+        latch.await(timeoutMs + 5000, TimeUnit.MILLISECONDS)
+        finish()
+        main.post {
+            try {
+                web?.stopLoading()
+                web?.destroy()
+            } catch (_: Throwable) {
+            }
+        }
+        val d = detail ?: return null
+        return Result(JSONObject().put("aweme", d), true, false, "抖音網頁介面取得作品資料（$id）")
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     fun grab(ctx: Context, url: String, timeoutMs: Long = 25000): Result? {
+        // 抖音分享頁已經沒有影片資料，改走網頁介面；拿不到才用下面的一般方式
+        if (url.contains("douyin.com")) grabDouyin(ctx, url)?.let { return it }
         val main = Handler(Looper.getMainLooper())
         val latch = CountDownLatch(1)
         val finished = AtomicBoolean(false)

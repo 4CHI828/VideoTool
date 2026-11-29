@@ -41,6 +41,16 @@ def cancelled():
     return CANCEL.exists()
 
 
+def rate(got, total, spd):
+    """進度顯示用：速度＋這個檔案的剩餘時間（和下載引擎的格式一樣）"""
+    text = f"{sc.vt.human_size(spd)}/s"
+    if total and spd > 0 and got < total:
+        m, s = divmod(int((total - got) / spd), 60)
+        h, m = divmod(m, 60)
+        text += f" 剩 {h}:{m:02d}:{s:02d}" if h else f" 剩 {m:02d}:{s:02d}"
+    return text
+
+
 SITES = [("youtu", "YouTube", "youtube.com", ("SID", "__Secure-3PSID")),
          ("instagram", "Instagram", "instagram.com", ("sessionid",)),
          ("facebook|fb\\.watch", "Facebook", "facebook.com", ("c_user",)),
@@ -328,7 +338,21 @@ def social_download(job):
     status("解析中…")
     url = job["url"]
     user, code, title, media = sc.social_extract(url, log)
-    site = sc.social_kind(url)
+    download_media(job, user, code, title, media, sc.social_kind(url))
+
+
+def douyin_from_web(job):
+    """App 內建瀏覽器從抖音網頁介面拿到的作品資料（分享頁已經不附影片資料）"""
+    item = job["browser"]["aweme"]
+    media = sc._douyin_media(item)
+    if not media:
+        raise RuntimeError("這部抖音作品沒有可以下載的影片或圖片。")
+    user = (item.get("author") or {}).get("nickname") or "抖音"
+    code = str(item.get("aweme_id") or "douyin")
+    download_media(job, user, code, sc.clean_title(item.get("desc") or ""), media, "douyin")
+
+
+def download_media(job, user, code, title, media, site):
     emit("title", v=f"@{user}　" + (title or code))
     n = len(media)
     nv = sum(1 for m in media if m["kind"] == "video")
@@ -345,7 +369,7 @@ def social_download(job):
         status(f"下載{'影片' if m['kind'] == 'video' else '照片'} {j + 1}/{n}")
 
         def prog(got, total, spd, j=j):
-            emit("progress", pct=(j + (got / total if total else 0.5)) / n, speed=f"{sc.vt.human_size(spd)}/s")
+            emit("progress", pct=(j + (got / total if total else 0.5)) / n, speed=rate(got, total, spd))
         if m["kind"] == "photo":
             ext = (re.search(r"format=(\w+)", m["url"]) or re.search(r"\.(jpe?g|png|webp|heic)(?:\?|$)", m["url"]))
             ext = (ext.group(1) if ext else "jpg").replace("jpeg", "jpg")
@@ -423,6 +447,9 @@ def probe(path):
 
 
 def browser_download(job):
+    if job["browser"].get("aweme"):
+        douyin_from_web(job)
+        return
     br = job["browser"]
     dest = Path(job["out"])
     title = (br.get("title") or "").strip()
@@ -468,7 +495,7 @@ def browser_download(job):
                 out = tmp / f"c{gi}_{i}.bin"
                 try:
                     http_get(c["url"], out, hdr(c), lambda a, b, sp, i=i: emit(
-                        "progress", pct=(i + (a / b if b else 0.5)) / len(cands), speed=f"{sc.vt.human_size(sp)}/s"))
+                        "progress", pct=(i + (a / b if b else 0.5)) / len(cands), speed=rate(a, b, sp)))
                 except KeyboardInterrupt:
                     raise
                 except Exception as e:
