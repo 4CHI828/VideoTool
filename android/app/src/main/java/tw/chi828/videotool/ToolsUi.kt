@@ -34,11 +34,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
-/** 影片工具：代號 → 名稱 */
-val TOOL_NAMES = linkedMapOf(
+/** 影片工具與字幕功能：代號 → 名稱 */
+private val VIDEO_TOOLS = linkedMapOf(
     "compress" to "壓縮", "mp3" to "轉 MP3", "cut" to "剪輯", "merge" to "合併",
     "orient" to "直橫轉換", "chroma" to "綠幕去背", "silence" to "剪靜音", "brand" to "片頭片尾",
 )
+private val SUB_TOOLS = linkedMapOf(
+    "transcribe" to "轉字幕", "burn" to "燒字幕", "translate" to "翻譯字幕", "summary" to "摘要章節",
+    "edit" to "編輯字幕",
+)
+val TOOL_NAMES: Map<String, String> = VIDEO_TOOLS + SUB_TOOLS
 
 private fun displayName(ctx: Context, uri: Uri): String {
     try {
@@ -53,12 +58,16 @@ private fun displayName(ctx: Context, uri: Uri): String {
 @Composable
 fun ToolButtons(onPick: (String) -> Unit) {
     Column {
-        Text("影片工具（手機裡的檔案）", style = MaterialTheme.typography.labelLarge)
-        for (row in TOOL_NAMES.entries.chunked(4)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((key, label) in row) {
-                    OutlinedButton(onClick = { onPick(key) }, modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 4.dp)) { Text(label, maxLines = 1) }
+        for ((title, group) in listOf("影片工具（手機裡的檔案）" to VIDEO_TOOLS, "字幕" to SUB_TOOLS)) {
+            Text(title, style = MaterialTheme.typography.labelLarge)
+            for (row in group.entries.chunked(4)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((key, label) in row) {
+                        OutlinedButton(onClick = { onPick(key) }, modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp)) { Text(label, maxLines = 1) }
+                    }
+                    // 補空位，讓最後一排的按鈕和上面一樣寬
+                    for (i in row.size until 4) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -111,6 +120,17 @@ fun rememberToolStarter(): (String) -> Unit {
     var outro by rememberSaveable { mutableStateOf("") }
     var logo by rememberSaveable { mutableStateOf("") }
     var picking by rememberSaveable { mutableStateOf("") }
+    var subFile by rememberSaveable { mutableStateOf("") }
+    var speech by rememberSaveable { mutableStateOf("auto") }
+    var traditional by rememberSaveable { mutableStateOf("yes") }
+    var size by rememberSaveable { mutableStateOf("mid") }
+    var color by rememberSaveable { mutableStateOf("white") }
+    var look by rememberSaveable { mutableStateOf("box") }
+    var subPos by rememberSaveable { mutableStateOf("bottom") }
+    var lang by rememberSaveable { mutableStateOf("zh-TW") }
+    var layout by rememberSaveable { mutableStateOf("only") }
+    var every by rememberSaveable { mutableStateOf("3") }
+    val editSubtitle = rememberSubEditor()
 
     val one = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) uris = listOf(u.toString())
@@ -126,6 +146,7 @@ fun rememberToolStarter(): (String) -> Unit {
             "intro" -> intro = s
             "outro" -> outro = s
             "logo" -> logo = s
+            "sub" -> subFile = s
         }
     }
     fun choose(key: String, mime: String) {
@@ -139,11 +160,13 @@ fun rememberToolStarter(): (String) -> Unit {
         val extras = when (tool) {
             "chroma" -> if (bg == "image" || bg == "video") mapOf("bg" to bgFile) else emptyMap()
             "brand" -> mapOf("intro" to intro, "outro" to outro, "logo" to logo)
+            "burn" -> mapOf("sub" to subFile)
             else -> emptyMap()
         }.filterValues { it.isNotEmpty() }
         val ready = when (tool) {
             "chroma" -> !(bg == "image" || bg == "video") || bgFile.isNotEmpty()
             "brand" -> extras.isNotEmpty()
+            "burn" -> subFile.isNotEmpty()
             else -> true
         }
         AlertDialog(
@@ -204,6 +227,31 @@ fun rememberToolStarter(): (String) -> Unit {
                             Text("至少選一項。每個影片各輸出一個成品，浮水印只加在正片上。",
                                 style = MaterialTheme.typography.bodySmall)
                         }
+                        "transcribe" -> {
+                            Choices("說話的語言", listOf("auto" to "自動", "zh" to "國語", "yue" to "粵語", "en" to "英文",
+                                "ja" to "日文", "ko" to "韓文"), speech) { speech = it }
+                            Choices("中文字幕", listOf("yes" to "轉成台灣繁體", "no" to "不轉換"), traditional) { traditional = it }
+                            Text("在手機上辨識，聲音不會上傳。第一次要下載語音模型（約 163 MB，建議用 Wi-Fi）。" +
+                                "長影片會跑很久、手機會發熱，建議邊充電邊跑。", style = MaterialTheme.typography.bodySmall)
+                        }
+                        "burn" -> {
+                            ExtraFile(ctx, "選字幕檔", subFile, { choose("sub", "*/*") }) { subFile = "" }
+                            Choices("字的大小", listOf("small" to "小", "mid" to "中", "large" to "大"), size) { size = it }
+                            Choices("顏色", listOf("white" to "白色", "yellow" to "黃色"), color) { color = it }
+                            Choices("樣式", listOf("box" to "半透明底", "outline" to "黑色外框"), look) { look = it }
+                            Choices("位置", listOf("bottom" to "下方", "top" to "上方"), subPos) { subPos = it }
+                        }
+                        "translate" -> {
+                            Choices("翻譯成", listOf("zh-TW" to "繁體中文", "en" to "英文", "ja" to "日文", "ko" to "韓文",
+                                "zh-CN" to "簡體中文"), lang) { lang = it }
+                            Choices("排版", listOf("only" to "只有譯文", "top" to "雙語（譯文在上）",
+                                "bottom" to "雙語（譯文在下）"), layout) { layout = it }
+                            Text("使用 Google 翻譯，需要網路；字幕文字會傳到 Google。", style = MaterialTheme.typography.bodySmall)
+                        }
+                        "summary" -> {
+                            Choices("章節間隔", listOf("2" to "2 分鐘", "3" to "3 分鐘", "5" to "5 分鐘"), every) { every = it }
+                            Text("在手機上挑出重點句，並產生可貼到 YouTube 的章節。", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             },
@@ -221,6 +269,10 @@ fun rememberToolStarter(): (String) -> Unit {
                         .put("key", keyColor).put("strength", strength).put("bg", bg)
                         .put("noise", noise).put("minlen", minlen).put("position", position)
                         .put("extra", files).put("extraNames", fileNames)
+                        .put("speech", speech).put("traditional", traditional == "yes")
+                        .put("size", size).put("color", color).put("pos", subPos)
+                        .put("lang", lang).put("layout", layout).put("every", every)
+                    if (tool == "burn") opts.put("style", look)
                     Jobs.addTool(tool, uris, names, opts.toString())
                     DownloadService.kick(ctx)
                     Actions.toast(ctx, "已加入工作清單")
@@ -232,15 +284,21 @@ fun rememberToolStarter(): (String) -> Unit {
     }
 
     return { key ->
-        tool = key
-        uris = emptyList()
-        start = ""
-        end = ""
-        bgFile = ""
-        when (key) {
-            "merge", "brand" -> many.launch(arrayOf("video/*"))
-            "mp3", "cut", "silence" -> one.launch(arrayOf("video/*", "audio/*"))
-            else -> one.launch(arrayOf("video/*"))
+        if (key == "edit") {
+            editSubtitle()
+        } else {
+            tool = key
+            uris = emptyList()
+            start = ""
+            end = ""
+            bgFile = ""
+            subFile = ""
+            when (key) {
+                "merge", "brand" -> many.launch(arrayOf("video/*"))
+                "mp3", "cut", "silence", "transcribe" -> one.launch(arrayOf("video/*", "audio/*"))
+                "translate", "summary" -> one.launch(arrayOf("*/*"))
+                else -> one.launch(arrayOf("video/*"))
+            }
         }
     }
 }

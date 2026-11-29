@@ -42,6 +42,7 @@
 - 下載 [VideoTool.apk](https://github.com/4CHI828/VideoTool/releases/download/android/VideoTool.apk)（約 75 MB，Android 10 以上）
 - 下載影片／MP3（YouTube、IG、FB、Threads、X、抖音、小紅書、TikTok、B 站），可以從其他 App「分享」直接下載
 - 影片工具：壓縮、轉 MP3、剪輯、合併、直橫轉換、綠幕去背、剪掉靜音、批次片頭片尾（處理手機裡的檔案）
+- 字幕：語音轉字幕、燒進畫面、翻譯、重點摘要與章節、字幕編輯
 
 ### 檔案說明
 

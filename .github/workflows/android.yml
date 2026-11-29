@@ -33,6 +33,39 @@ jobs:
             exit 1
           fi
           echo "$VT_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
+      # 語音辨識引擎：sherpa-onnx 官方發行檔（固定版本並核對 SHA-256），放進 APK
+      - name: Fetch speech engine
+        run: |
+          set -euo pipefail
+          base=https://github.com/k2-fsa/sherpa-onnx/releases/download
+          pack=sherpa-onnx-v2.0.3-android-aarch64-termux-shared.tar.bz2
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$pack" "$base/v2.0.3/$pack"
+          curl -fsSL --retry 3 -o app/src/main/assets/py/silero_vad.onnx "$base/asr-models/silero_vad.onnx"
+          echo "f3175bb258db62badcaa0d7b6a3da4bd898bc80d567944511ca30c0f08aee4fb  $RUNNER_TEMP/$pack" | sha256sum -c -
+          echo "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6  app/src/main/assets/py/silero_vad.onnx" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/sherpa" app/src/main/jniLibs/arm64-v8a
+          tar -xjf "$RUNNER_TEMP/$pack" -C "$RUNNER_TEMP/sherpa"
+          exe=$(find "$RUNNER_TEMP/sherpa" -type f -name sherpa-onnx-vad-with-offline-asr | head -n1)
+          if [ -z "$exe" ]; then
+            echo "::error::壓縮檔裡找不到辨識程式。內容：$(find "$RUNNER_TEMP/sherpa" -maxdepth 3 | head -n 40 | tr '\n' ' ')"
+            exit 1
+          fi
+          cp "$exe" app/src/main/jniLibs/arm64-v8a/libsherpa_vad_asr.so
+          find "$RUNNER_TEMP/sherpa" -name '*.so' -exec cp -L {} app/src/main/jniLibs/arm64-v8a/ \;
+          ls -la app/src/main/jniLibs/arm64-v8a/
+          # 辨識程式和函式庫需要的其他函式庫，必須是 Android 內建的或一起包進 APK
+          missing=0
+          for f in app/src/main/jniLibs/arm64-v8a/*.so; do
+            for need in $(readelf -d "$f" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
+              case "$need" in
+                libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libz.so|libOpenSLES.so|libnnapi.so|libneuralnetworks.so) ;;
+                *) if [ ! -f "app/src/main/jniLibs/arm64-v8a/$need" ]; then
+                     echo "::error::$(basename "$f") 缺少 $need"; missing=1
+                   fi ;;
+              esac
+            done
+          done
+          exit $missing
       - name: Build APK
         env:
           VT_KEYSTORE: ${{ runner.temp }}/release.p12
@@ -51,7 +84,7 @@ jobs:
           gh release delete android --yes --cleanup-tag || true
           gh release create android VideoTool.apk --target "${{ github.sha }}" --latest=false \
             --title "手機版 1.0.${{ github.run_number }}" \
-            --notes "奇奇828 影片工具 Android 版（下載＋影片工具）。手機下載 VideoTool.apk 後安裝。換過簽章金鑰：舊版裝不上去的話，請先解除安裝舊版再安裝（網站登入狀態會清掉）。"
+            --notes "奇奇828 影片工具 Android 版（下載、影片工具、字幕）。手機下載 VideoTool.apk 後安裝。換過簽章金鑰：舊版裝不上去的話，請先解除安裝舊版再安裝（網站登入狀態會清掉）。"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

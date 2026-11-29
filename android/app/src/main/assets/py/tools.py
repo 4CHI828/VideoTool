@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -362,6 +363,23 @@ def brand(E, sources, out_dir, names, opts, extra):
         E.log(f"完成 {ok} 個，失敗 {len(errors)} 個")
 
 
+def run_subs(E, tool, src, out_dir, name, opts, extra):
+    import subs
+    me = sys.modules[__name__]
+    if tool == "transcribe":
+        outs = subs.transcribe(E, me, src, out_dir, name, opts)
+    elif tool == "translate":
+        outs = subs.translate(E, src, out_dir, name, opts)
+    elif tool == "summary":
+        outs = subs.summary(E, src, out_dir, name, opts)
+    else:
+        if not extra.get("sub"):
+            raise RuntimeError("請先選字幕檔。")
+        outs = subs.burn(E, me, src, extra["sub"], out_dir, name, opts)
+    for out in outs:
+        E.emit("file", path=str(out), kind="video" if out.suffix == ".mp4" else "text")
+
+
 def run(job, E):
     out_dir = Path(job["out"])
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -374,6 +392,9 @@ def run(job, E):
     name = E.sc._safe(Path(names[0]).stem)[:60].rstrip(" ._") or "video"
     E.emit("title", v=names[0] if len(names) == 1 else f"{names[0]} 等 {len(names)} 個")
     extra = {k: Path(v) for k, v in (job.get("extra") or {}).items()}
+    if tool in ("transcribe", "burn", "translate", "summary"):
+        run_subs(E, tool, sources[0], out_dir, name, opts, extra)
+        return
     if tool == "brand":
         brand(E, sources, out_dir, names, opts, extra)
         return

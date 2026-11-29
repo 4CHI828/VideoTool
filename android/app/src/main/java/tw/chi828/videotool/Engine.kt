@@ -93,6 +93,7 @@ object Engine {
             put("FFMPEG", "$nat/libffmpeg.so")
             put("FFPROBE", "$nat/libffprobe.so")
             put("QJS", "$nat/libqjs.so")
+            put("SHERPA", "$nat/libsherpa_vad_asr.so")      // 語音辨識程式（建置時放進 APK）
             put("VT_HOME", File(ctx.filesDir, "home").absolutePath)
             put("VT_CANCEL", cancelFile?.absolutePath ?: "/nonexistent")
         }

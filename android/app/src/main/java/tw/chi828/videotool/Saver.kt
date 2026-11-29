@@ -24,6 +24,8 @@ object Saver {
         "heic" -> "image/heic"
         "gif" -> "image/gif"
         "srt" -> "application/x-subrip"
+        "vtt" -> "text/vtt"
+        "txt" -> "text/plain"
         else -> "application/octet-stream"
     }
 

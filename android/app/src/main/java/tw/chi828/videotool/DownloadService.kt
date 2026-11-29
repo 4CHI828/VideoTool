@@ -108,8 +108,9 @@ class DownloadService : Service() {
         }
         for (j in Jobs.list.value.filter { it.state == JobState.WAIT }) {
             if (running.size >= MAX_ALL) break
-            val site = siteOf(j.url)
-            if (running.values.count { it == site } >= MAX_SITE) continue
+            val site = if (j.tool.isNotEmpty()) "tool" else siteOf(j.url)
+            // 影片工具很吃 CPU 和記憶體（語音辨識尤其是），一次只做一個
+            if (running.values.count { it == site } >= if (site == "tool") 1 else MAX_SITE) continue
             running[j.id] = site
             Jobs.update(j.id) {
                 it.copy(state = JobState.RUN, status = "準備中…", pct = 0f, startedAt = System.currentTimeMillis())
