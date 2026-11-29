@@ -1,0 +1,428 @@
+"""
+奇奇828 影片工具（手機版）下載引擎
+用法：python engine.py download job.json   → 每行輸出一個 JSON 事件
+      python engine.py expand URL           → 輸出播放清單的影片網址
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import social_core as sc  # noqa: E402
+
+FFMPEG, FFPROBE = os.environ.get("FFMPEG", "ffmpeg"), os.environ.get("FFPROBE", "ffprobe")
+CANCEL = Path(os.environ.get("VT_CANCEL", "/nonexistent"))
+HOME = Path(os.environ.get("VT_HOME", "."))
+COOKIES = HOME / "cookies.txt"
+
+
+def emit(ev, **kw):
+    kw["ev"] = ev
+    sys.stdout.write(json.dumps(kw, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def log(text):
+    emit("log", v=str(text))
+
+
+def status(text):
+    emit("status", v=text)
+
+
+def cancelled():
+    return CANCEL.exists()
+
+
+PHONE_FIX = [
+    ("按「安裝／更新下載引擎」", "在選單按「更新下載引擎」"),
+    ("「安裝／更新下載引擎」", "選單裡的「更新下載引擎」"),
+    ("把瀏覽器匯出的 cookies.txt 放在程式資料夾", "在選單「登入網站」登入"),
+    ("匯出的 cookies.txt 放在程式資料夾", "在選單「登入網站」登入"),
+    ("cookies.txt 放在程式資料夾", "在選單「登入網站」登入"),
+    ("放在程式資料夾", "在選單「登入網站」登入"),
+    ("用 Firefox 登入 YouTube（程式會自動讀 Firefox 的登入狀態），", "在選單「登入網站」登入 YouTube，"),
+    ("Chrome／Edge 的登入狀態讀不到。", ""),
+]
+
+
+def explain(msg):
+    short, detail = sc.explain_error(msg)
+    for a, b in PHONE_FIX:
+        detail = detail.replace(a, b)
+    return short, detail
+
+
+# ─────────── yt-dlp ───────────
+def ytdlp_cmd():
+    return [sys.executable, os.environ["YTDLP"], "--js-runtimes", "quickjs:" + os.environ.get("QJS", ""),
+            "--remote-components", "ejs:github", "--no-cache-dir"]
+
+
+def ytdlp_once(job, fmt, k, n, info_json=None, audio_m4a=False, no_imp=False):
+    dest = Path(job["out"])
+    url = job["url"]
+    cmd = ytdlp_cmd() + [
+        "--no-playlist", "--newline", "--no-colors", "--encoding", "utf-8",
+        "--retries", "5", "--fragment-retries", "5", "--no-simulate", "--no-mtime",
+        "--print", "before_dl:@@TITLE %(title)s", "--print", "before_dl:@@DUR %(duration)s",
+        "--print", "after_move:@@FILE %(filepath)s",
+        "--ffmpeg-location", FFMPEG, "--trim-filenames", "120",
+        "-o", str(dest / "%(title)s.%(ext)s")]
+    if fmt == "mp3":
+        cmd += ["-x", "--audio-format", "mp3", "--audio-quality", f"{job.get('aq', '192')}K"]
+        if re.search(r"youtube\.com|youtu\.be|bilibili\.com|b23\.tv", url, re.I):
+            cmd += ["--ppa", "ExtractAudio:-af aresample=async=1:first_pts=0"]
+        if audio_m4a:
+            cmd += ["-f", "ba[ext=m4a]/ba/b"]
+    else:
+        vq = str(job.get("vq", "1080"))
+        cmd += ["-f", "bestvideo+bestaudio/best" if not vq.isdigit()
+                else f"bestvideo[height<={vq}]+bestaudio/best[height<={vq}]/best",
+                "--merge-output-format", "mp4", "--remux-video", "mp4", "-S", "res,fps,vcodec:h264,acodec:m4a"]
+    if COOKIES.is_file():
+        cmd += ["--cookies", str(COOKIES)]
+    cmd += ["--embed-metadata", "--embed-thumbnail", "--convert-thumbnails", "jpg"]
+    if fmt == "mp3":
+        cmd += ["--ppa", "ThumbnailsConvertor+ffmpeg_o:-c:v mjpeg -vf crop=\"'if(gt(ih,iw),iw,ih)':'if(gt(iw,ih),ih,iw)'\""]
+    if re.search(r"tiktok\.com", url, re.I):
+        if not no_imp:
+            cmd += ["--impersonate", "chrome"]
+        if fmt == "mp4":
+            cmd[cmd.index("-f") + 1] = "b[format_note!*=watermark]/bv*[format_note!*=watermark]+ba/b"
+    cmd += ["--load-info-json", info_json] if info_json else [url]
+    status(f"下載 {fmt.upper()}…")
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    out_file, errs, jswarn, dur, last = None, [], None, None, 0
+    for raw in p.stdout:
+        if cancelled():
+            p.kill()
+            break
+        line = raw.decode("utf-8", "replace").strip()
+        if not line:
+            continue
+        if line.startswith("@@TITLE "):
+            emit("title", v=line[8:].strip())
+            continue
+        if line.startswith("@@DUR "):
+            try:
+                dur = float(line[6:])
+            except ValueError:
+                pass
+            continue
+        if line.startswith("@@FILE "):
+            out_file = line[7:].strip()
+            continue
+        m = re.search(r"\[download\]\s+([\d.]+)%(?:.*?at\s+(\S+))?(?:.*?ETA\s+(\S+))?", line)
+        if m:
+            if time.time() - last > 0.4:
+                last = time.time()
+                sp = m.group(2) or ""
+                eta = m.group(3) or ""
+                emit("progress", pct=(k + float(m.group(1)) / 100) / n,
+                     speed=(sp.replace("iB", "B") if "Unknown" not in sp else "") +
+                     (f" 剩 {eta}" if eta and "Unknown" not in eta else ""))
+            continue
+        if "[ExtractAudio]" in line:
+            status("轉成 MP3…")
+        elif "[Merger]" in line:
+            status("合併影音…")
+        low = line.lower()
+        if "warning" in low and ("javascript runtime" in low or "js runtime" in low or "challenge solving failed" in low
+                                 or "n challenge" in low or "signature solving failed" in low):
+            jswarn = jswarn or line
+        if line.startswith("ERROR") or "error:" in low:
+            errs.append(line)
+    rc = p.wait()
+    if cancelled():
+        raise KeyboardInterrupt
+    if rc != 0 and not out_file:
+        msg = errs[-1] if errs else f"代碼 {rc}"
+        if jswarn and explain(msg)[0] in ("網站拒絕（403）", "沒有這個畫質", "網站改版", "影片不存在"):
+            msg = jswarn
+        raise RuntimeError(msg.replace("ERROR: ", "").replace("WARNING: ", ""))
+    if rc != 0 and errs:
+        log(f"（部分警告：{errs[-1][:200]}）")
+    return out_file, dur
+
+
+def media_length(path):
+    try:
+        r = subprocess.run([FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                           capture_output=True, text=True, timeout=60)
+        return float(r.stdout.strip())
+    except Exception:
+        return None
+
+
+def hm(t):
+    return f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{int(t % 60):02d}"
+
+
+def ytdlp_download(job, fmt, k, n):
+    url = job["url"]
+    try:
+        out, dur = ytdlp_once(job, fmt, k, n)
+    except RuntimeError as e:
+        msg = str(e)
+        if "impersonat" in msg.lower():
+            out, dur = ytdlp_once(job, fmt, k, n, no_imp=True)
+        elif re.search(r"bilibili\.com|b23\.tv", url, re.I) and re.search(r"HTTP Error (567|403|404|5\d\d)", msg):
+            out, dur = bili_retry(job, fmt, k, n, e)
+        else:
+            raise
+    if fmt == "mp3" and out and dur:
+        got = media_length(out)
+        if got and dur - got > max(5, dur * 0.01):
+            log(f"⚠ MP3 長度 {hm(got)}，比影片 {hm(dur)} 短，改用另一個音訊來源重新下載…")
+            Path(out).unlink(missing_ok=True)
+            out, _ = ytdlp_once(job, fmt, k, n, audio_m4a=True)
+    if fmt == "mp4" and out and Path(out).is_file():
+        make_compatible(out)
+    return out
+
+
+BILI_HOSTS = ["upos-sz-mirrorcos.bilivideo.com", "upos-sz-mirrorali.bilivideo.com",
+              "upos-sz-mirrorhw.bilivideo.com", "upos-hz-mirrorakam.akamaized.net"]
+
+
+def bili_retry(job, fmt, k, n, err):
+    log("⚠ B 站伺服器拒絕，改用其他 CDN 節點重試…")
+    cmd = ytdlp_cmd() + ["-J", "--no-playlist", "--no-warnings"]
+    if COOKIES.is_file():
+        cmd += ["--cookies", str(COOKIES)]
+    r = subprocess.run(cmd + [job["url"]], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        raise err
+    info = json.loads(r.stdout)
+    for host in BILI_HOSTS:
+        path = HOME / f"bili_{os.getpid()}.json"
+        path.write_text(json.dumps(sc.swap_hosts(info, host), ensure_ascii=False), encoding="utf-8")
+        try:
+            return ytdlp_once(job, fmt, k, n, info_json=str(path))
+        except RuntimeError as e2:
+            log(f"  ✘ {host}：{str(e2)[:80]}")
+        finally:
+            path.unlink(missing_ok=True)
+    raise err
+
+
+def encoder_ok(name):
+    try:
+        return subprocess.run([FFMPEG, "-hide_banner", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:d=0.2",
+                               "-pix_fmt", "yuv420p", "-c:v", name, "-f", "null", "-"],
+                              capture_output=True, timeout=30).returncode == 0
+    except Exception:
+        return False
+
+
+def make_compatible(path):
+    """不是 H.264／AAC 的影片轉成手機相簿和大部分播放器都能播的格式（優先用手機的硬體編碼）"""
+    try:
+        r = subprocess.run([FFPROBE, "-v", "error", "-show_streams", "-of", "json", path],
+                           capture_output=True, text=True, timeout=60)
+        streams = json.loads(r.stdout or "{}").get("streams", [])
+    except Exception:
+        return
+    v = next((s for s in streams if s.get("codec_type") == "video"), None)
+    need_v = bool(v) and v.get("codec_name") != "h264"
+    need_a = any(s.get("codec_type") == "audio" and s.get("codec_name") not in ("aac", "mp3") for s in streams)
+    if not (need_v or need_a):
+        return
+    hw = need_v and encoder_ok("h264_mediacodec")
+    status("轉成 H.264…" if need_v else "轉換音訊…")
+    log(f"轉成相容格式（{'硬體編碼' if hw else 'CPU'}）：{Path(path).name}")
+    if need_v:
+        h = int(v.get("height") or 1080)
+        br = "20M" if h > 1440 else "12M" if h > 1080 else "8M" if h > 720 else "4M"
+        args = (["-c:v", "h264_mediacodec", "-b:v", br, "-pix_fmt", "yuv420p"] if hw else
+                ["-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p"])
+    else:
+        args = ["-c:v", "copy"]
+    args += ["-c:a", "aac", "-b:a", "192k"] if need_a else ["-c:a", "copy"]
+    tmp = path + ".tmp.mp4"
+    dur = media_length(path) or 0
+    p = subprocess.Popen([FFMPEG, "-hide_banner", "-v", "error", "-y", "-i", path, "-map", "0:v:0?", "-map", "0:a?"]
+                         + args + ["-movflags", "+faststart", "-progress", "pipe:1", "-nostats", tmp],
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True)
+    last = 0
+    for line in p.stdout:
+        if cancelled():
+            p.kill()
+            break
+        if line.startswith("out_time_us=") and dur and time.time() - last > 0.5:
+            last = time.time()
+            try:
+                emit("progress", pct=min(1, int(line.split("=")[1]) / 1e6 / dur), speed="轉檔中")
+            except ValueError:
+                pass
+    err = p.stderr.read()
+    if p.wait() == 0 and Path(tmp).is_file() and not cancelled():
+        os.replace(tmp, path)
+    else:
+        Path(tmp).unlink(missing_ok=True)
+        if hw and not cancelled():
+            log("⚠ 硬體編碼失敗，改用 CPU 轉檔…")
+            return make_compatible_cpu(path)
+        log(f"⚠ 轉檔失敗，保留原始檔案：{err.strip()[-200:]}")
+
+
+def make_compatible_cpu(path):
+    global encoder_ok
+    old = encoder_ok
+    encoder_ok = lambda name: False  # noqa: E731
+    try:
+        make_compatible(path)
+    finally:
+        encoder_ok = old
+
+
+# ─────────── 社群網站（Threads、IG、FB、X、抖音、小紅書、TikTok 圖文…） ───────────
+REFS = {"threads": "https://www.threads.com/", "x": "https://x.com/", "xhs": "https://www.xiaohongshu.com/",
+        "douyin": "https://www.douyin.com/", "tiktok_photo": "https://www.tiktok.com/", "fb": "https://www.facebook.com/"}
+
+
+def social_download(job):
+    status("解析中…")
+    url = job["url"]
+    user, code, title, media = sc.social_extract(url, log)
+    site = sc.social_kind(url)
+    emit("title", v=f"@{user}　" + (title or code))
+    n = len(media)
+    nv = sum(1 for m in media if m["kind"] == "video")
+    log(f"{nv} 部影片、{n - nv} 張照片")
+    dest = Path(job["out"])
+    ref = REFS.get(site, "https://www.instagram.com/")
+    if site == "direct":
+        ref = {"facebook": "https://www.facebook.com/", "x": "https://x.com/"}.get(user, "https://www.instagram.com/")
+    for j, m in enumerate(media):
+        if cancelled():
+            raise KeyboardInterrupt
+        name = sc._safe(title)[:60].rstrip(" ._") if title else ""
+        base = sc._safe((name or f"{user}_{code}") + (f"_{j + 1}" if n > 1 else ""))
+        status(f"下載{'影片' if m['kind'] == 'video' else '照片'} {j + 1}/{n}")
+
+        def prog(got, total, spd, j=j):
+            emit("progress", pct=(j + (got / total if total else 0.5)) / n, speed=f"{sc.vt.human_size(spd)}/s")
+        if m["kind"] == "photo":
+            ext = (re.search(r"format=(\w+)", m["url"]) or re.search(r"\.(jpe?g|png|webp|heic)(?:\?|$)", m["url"]))
+            ext = (ext.group(1) if ext else "jpg").replace("jpeg", "jpg")
+            out = sc.unique_path(dest / f"{base}.{ext}")
+            sc.fetch_media(m, out, ref, prog, cancelled)
+        elif m.get("audio"):
+            tv, ta = dest / f".{base}.v.tmp", dest / f".{base}.a.tmp"
+            try:
+                sc.fetch_file(m["url"], tv, ref, prog, cancelled)
+                sc.fetch_file(m["audio"], ta, ref, None, cancelled)
+                out = sc.unique_path(dest / f"{base}.mp4")
+                status("合併影音…")
+                r = subprocess.run([FFMPEG, "-v", "error", "-y", "-i", str(tv), "-i", str(ta), "-map", "0:v:0",
+                                    "-map", "1:a:0", "-c", "copy", "-movflags", "+faststart", str(out)],
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace")
+                if r.returncode != 0:
+                    raise RuntimeError("影音合併失敗：" + r.stderr.strip()[-200:])
+            finally:
+                tv.unlink(missing_ok=True)
+                ta.unlink(missing_ok=True)
+        else:
+            out = sc.unique_path(dest / f"{base}.mp4")
+            sc.fetch_media(m, out, ref, prog, cancelled)
+        if cancelled():
+            raise KeyboardInterrupt
+        if m["kind"] == "video":
+            make_compatible(str(out))
+        emit("file", path=str(out), kind=m["kind"])
+
+
+def douyin_ytdlp(job):
+    url = sc.clean_url(job["url"])
+    if "v.douyin.com" in url:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": sc.UA_MOBILE})
+            with sc._opener().open(req, timeout=30) as r:
+                m = re.search(r"/(?:video|note)/(\d+)", r.geturl())
+            if m:
+                url = f"https://www.douyin.com/video/{m.group(1)}"
+        except Exception:
+            pass
+    return ytdlp_download(dict(job, url=url), "mp4", 0, 1)
+
+
+def run_job(job):
+    job["url"] = sc.clean_url(job["url"])
+    Path(job["out"]).mkdir(parents=True, exist_ok=True)
+    if sc.social_kind(job["url"]) and sc.social_kind(job["url"]) != "ig_profile":
+        try:
+            social_download(job)
+        except RuntimeError as e:
+            if "DOUYIN_SHARE_FAIL" not in str(e) or cancelled():
+                raise
+            log("⚠ 抖音分享頁讀不到，改用下載引擎再試…")
+            out = douyin_ytdlp(job)
+            if out:
+                emit("file", path=out, kind="video")
+        return
+    fmts = ["mp3", "mp4"] if job["fmt"] == "both" else [job["fmt"]]
+    for k, f in enumerate(fmts):
+        try:
+            out = ytdlp_download(job, f, k, len(fmts))
+        except RuntimeError as e:
+            if f != "mp3" or explain(str(e))[0] != "影片沒有聲音":
+                raise
+            if "mp4" in fmts:
+                log("⚠ 影片沒有聲音，略過 MP3。")
+                continue
+            log("⚠ 影片沒有聲音，無法轉成 MP3，改下載 MP4。")
+            f, out = "mp4", ytdlp_download(job, "mp4", k, len(fmts))
+        if out:
+            emit("file", path=out, kind="audio" if f == "mp3" else "video")
+
+
+def expand(url):
+    """播放清單／頻道 → 每部影片的網址（最多 500 部）"""
+    cmd = ytdlp_cmd() + ["--flat-playlist", "-J", "--playlist-end", "500", "--no-warnings"]
+    if COOKIES.is_file():
+        cmd += ["--cookies", str(COOKIES)]
+    r = subprocess.run(cmd + [url], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        emit("error", short=explain(r.stderr)[0], detail=explain(r.stderr)[1], raw=r.stderr.strip()[-400:])
+        return
+    info = json.loads(r.stdout)
+    items = []
+    for e in info.get("entries") or []:
+        u = e.get("url") or e.get("webpage_url")
+        if u and not u.startswith("http"):
+            u = f"https://www.youtube.com/watch?v={e.get('id')}"
+        if u:
+            items.append({"url": u, "title": e.get("title") or u})
+    emit("playlist", title=info.get("title") or "", items=items)
+
+
+def main():
+    if len(sys.argv) >= 3 and sys.argv[1] == "classify":
+        u = sc.clean_url(sys.argv[2])
+        kind = sc.social_kind(u)
+        emit("classify", url=u, social=kind or "", playlist=bool(sc.is_playlist(u)),
+             channel=bool(sc.YT_CHANNEL_RE.match(u)))
+        return
+    if len(sys.argv) >= 3 and sys.argv[1] == "expand":
+        expand(sys.argv[2])
+        return
+    job = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+    try:
+        run_job(job)
+        emit("done")
+    except KeyboardInterrupt:
+        emit("cancelled")
+    except Exception as e:
+        short, detail = explain(str(e))
+        emit("error", short=short, detail=detail, raw=str(e).strip()[:500])
+
+
+if __name__ == "__main__":
+    main()

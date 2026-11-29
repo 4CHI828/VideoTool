@@ -1,0 +1,53 @@
+package tw.chi828.videotool
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+
+object Notify {
+    const val CH_PROGRESS = "progress"
+    const val CH_DONE = "done"
+    const val ID_PROGRESS = 1
+    const val ID_DONE = 2
+
+    fun createChannels(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CH_PROGRESS, "下載進度", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CH_DONE, "下載完成", NotificationManager.IMPORTANCE_DEFAULT))
+    }
+
+    private fun openApp(ctx: Context): PendingIntent = PendingIntent.getActivity(
+        ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    fun progress(ctx: Context, title: String, text: String, pct: Int): android.app.Notification =
+        NotificationCompat.Builder(ctx, CH_PROGRESS)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setProgress(100, pct.coerceIn(0, 100), pct < 0)
+            .setContentIntent(openApp(ctx))
+            .build()
+
+    fun done(ctx: Context, ok: Int, fail: Int) {
+        if (ok == 0 && fail == 0) return
+        val text = if (fail == 0) "全部完成，共 $ok 個" else "完成 $ok 個，失敗 $fail 個"
+        val n = NotificationCompat.Builder(ctx, CH_DONE)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("下載完成")
+            .setContentText(text)
+            .setAutoCancel(true)
+            .setContentIntent(openApp(ctx))
+            .build()
+        try {
+            ctx.getSystemService(NotificationManager::class.java).notify(ID_DONE, n)
+        } catch (_: SecurityException) {
+        }
+    }
+}
