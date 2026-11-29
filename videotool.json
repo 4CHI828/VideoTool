@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-29 21:40",
+  "version": "2026-11-29 21:50",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "e891412711c10e5be69b1319c70c36508a847666b64d1e0d133a8de390ce4a85",
-  "size": 13229208,
-  "notes": "修正登入 Google 出現「錯誤 400：invalid_request」：YouTube 和雲端硬碟改成分兩次授權"
+  "sha256": "38c34e231e7105c9ab66823347180e5b4299744e999e3ac5df712c420cda6841",
+  "size": 13231084,
+  "notes": "上傳 YouTube 可以加入播放清單：選現有清單或輸入新名稱（沒有就自動建立）"
 }
