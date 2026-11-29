@@ -384,6 +384,16 @@ def run(job, E):
     out_dir = Path(job["out"])
     out_dir.mkdir(parents=True, exist_ok=True)
     sources = [Path(p) for p in job.get("inputs") or []]
+    if job["tool"] == "model":                  # 只下載語音模型
+        import subs
+        opts = job.get("opts") or {}
+        key = opts.get("model") or "sensevoice"
+        E.emit("title", v=(job.get("names") or [key])[0])
+        subs.ensure_model(E, key)
+        if subs.MODELS[key]["engine"] == "whisper":
+            subs.ensure_vad(E)
+        E.log("✔ 模型已下載")
+        return
     if not sources:
         raise RuntimeError("沒有選擇檔案。")
     opts = job.get("opts") or {}

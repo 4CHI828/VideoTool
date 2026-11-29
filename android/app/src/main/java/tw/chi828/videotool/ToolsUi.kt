@@ -24,6 +24,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,7 +44,7 @@ private val SUB_TOOLS = linkedMapOf(
     "transcribe" to "轉字幕", "burn" to "燒字幕", "translate" to "翻譯字幕", "summary" to "摘要章節",
     "edit" to "編輯字幕",
 )
-val TOOL_NAMES: Map<String, String> = VIDEO_TOOLS + SUB_TOOLS
+val TOOL_NAMES: Map<String, String> = VIDEO_TOOLS + SUB_TOOLS + ("model" to "下載模型")
 
 private fun displayName(ctx: Context, uri: Uri): String {
     try {
@@ -121,6 +123,10 @@ fun rememberToolStarter(): (String) -> Unit {
     var picking by rememberSaveable { mutableStateOf("") }
     var subFile by rememberSaveable { mutableStateOf("") }
     var speech by rememberSaveable { mutableStateOf("auto") }
+    var model by rememberSaveable { mutableStateOf(Actions.prefs(ctx).getString("model", "sensevoice") ?: "sensevoice") }
+    var prompt by rememberSaveable { mutableStateOf("") }
+    var toEnglish by rememberSaveable { mutableStateOf(false) }
+    var deleted by remember { mutableStateOf(0) }      // 刪除模型後讓畫面重新檢查
     var traditional by rememberSaveable { mutableStateOf("yes") }
     var size by rememberSaveable { mutableStateOf("mid") }
     var color by rememberSaveable { mutableStateOf("white") }
@@ -162,7 +168,10 @@ fun rememberToolStarter(): (String) -> Unit {
             "burn" -> mapOf("sub" to subFile)
             else -> emptyMap()
         }.filterValues { it.isNotEmpty() }
+        val chosen = SPEECH_MODELS.firstOrNull { it.key == model } ?: SPEECH_MODELS[0]
+        val downloaded = remember(chosen.key, deleted, tool) { chosen.ready(ctx) }
         val ready = when (tool) {
+            "transcribe" -> downloaded              // 和電腦版一樣：辨識時不會自動下載，要先按「下載模型」
             "chroma" -> !(bg == "image" || bg == "video") || bgFile.isNotEmpty()
             "brand" -> extras.isNotEmpty()
             "burn" -> subFile.isNotEmpty()
@@ -227,11 +236,42 @@ fun rememberToolStarter(): (String) -> Unit {
                                 style = MaterialTheme.typography.bodySmall)
                         }
                         "transcribe" -> {
+                            Choices("辨識模型", SPEECH_MODELS.map { it.key to it.name }, model) {
+                                model = it
+                                Actions.prefs(ctx).edit().putString("model", it).apply()
+                            }
+                            Text("${tr(chosen.note)}　${chosen.size}", style = MaterialTheme.typography.bodySmall)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (downloaded) "● 已下載" else "● 未下載",
+                                    color = if (downloaded) Color(0xFF2E7D32) else Color(0xFFE65100),
+                                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                if (downloaded) {
+                                    TextButton(onClick = { chosen.delete(ctx); deleted++ }) { Text("刪除模型") }
+                                } else {
+                                    TextButton(onClick = {
+                                        Jobs.addTool("model", emptyList(), listOf("${tr("下載模型")}：${chosen.name}"),
+                                            JSONObject().put("model", chosen.key).toString())
+                                        DownloadService.kick(ctx)
+                                        Actions.toast(ctx, "開始下載模型，完成後再按一次「轉字幕」")
+                                        close()
+                                    }) { Text("下載模型") }
+                                }
+                            }
+                            if (chosen.mb >= 1000) Text("大模型很吃記憶體，手機上可能很慢或跑到一半被系統關掉。",
+                                style = MaterialTheme.typography.bodySmall)
                             Choices("說話的語言", listOf("auto" to "自動", "zh" to "國語", "yue" to "粵語", "en" to "英文",
                                 "ja" to "日文", "ko" to "韓文"), speech) { speech = it }
                             Choices("中文字幕", listOf("yes" to "轉成台灣繁體", "no" to "不轉換"), traditional) { traditional = it }
-                            Text("在手機上辨識，聲音不會上傳。第一次要下載語音模型（約 163 MB，建議用 Wi-Fi）。" +
-                                "長影片會跑很久、手機會發熱，建議邊充電邊跑。", style = MaterialTheme.typography.bodySmall)
+                            if (chosen.whisper && chosen.key != "breeze") {
+                                FilterChip(selected = toEnglish, onClick = { toEnglish = !toEnglish },
+                                    label = { Text("翻譯成英文字幕") })
+                            }
+                            if (chosen.whisper || chosen.key == "qwen3") {
+                                OutlinedTextField(value = prompt, onValueChange = { prompt = it }, singleLine = true,
+                                    label = { Text("提示詞（人名、專有名詞，用逗號分開）") })
+                            }
+                            Text("在手機上辨識，聲音不會上傳。下載模型建議用 Wi-Fi；長影片會跑很久、手機會發熱，建議邊充電邊跑。",
+                                style = MaterialTheme.typography.bodySmall)
                         }
                         "burn" -> {
                             ExtraFile(ctx, "選字幕檔", subFile, { choose("sub", "*/*") }) { subFile = "" }
@@ -269,6 +309,7 @@ fun rememberToolStarter(): (String) -> Unit {
                         .put("noise", noise).put("minlen", minlen).put("position", position)
                         .put("extra", files).put("extraNames", fileNames)
                         .put("speech", speech).put("traditional", traditional == "yes")
+                        .put("model", model).put("prompt", prompt).put("translate", toEnglish)
                         .put("size", size).put("color", color).put("pos", subPos)
                         .put("lang", lang).put("layout", layout).put("every", every)
                     if (tool == "burn") opts.put("style", look)

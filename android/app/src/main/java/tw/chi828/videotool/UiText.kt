@@ -192,6 +192,17 @@ private val EN: Map<String, String> by lazy {
         "尚未檢查" to "Not checked yet", "讀不到影片清單" to "Could not read the video list",
         "打開 App 和背景定時（約每 6 小時）會檢查有沒有新影片，有的話自動下載並通知。剛訂閱時只記下現有的影片。下載格式用訂閱當時主畫面選的格式。" to
             "Checked when you open the app and in the background (about every 6 hours); new videos are downloaded and you get a notification. Existing videos are only remembered. Uses the format selected when you subscribed.",
+        "辨識模型" to "Model", "● 已下載" to "● Downloaded", "● 未下載" to "● Not downloaded", "刪除模型" to "Delete model",
+        "下載模型" to "Download model", "開始下載模型，完成後再按一次「轉字幕」" to "Downloading the model. Tap Transcribe again when done.",
+        "大模型很吃記憶體，手機上可能很慢或跑到一半被系統關掉。" to "Large models use a lot of memory; they may be slow or get killed.",
+        "翻譯成英文字幕" to "Translate to English", "提示詞（人名、專有名詞，用逗號分開）" to "Hints (names and terms, comma separated)",
+        "在手機上辨識，聲音不會上傳。下載模型建議用 Wi-Fi；長影片會跑很久、手機會發熱，建議邊充電邊跑。" to
+            "Runs on the phone; audio is not uploaded. Download models on Wi-Fi. Long videos take a while; keep the phone charging.",
+        "中文快又準，大陸口音／粵語" to "Fast and accurate Chinese, Cantonese", "台灣口音、中英夾雜" to "Taiwan accent, code-switching",
+        "最準、支援方言，較慢" to "Most accurate, dialects, slower", "多國語言" to "Multilingual", "較慢" to "Slower",
+        "準確度較低" to "Less accurate", "只適合測試" to "Testing only", "下載靜音偵測模型…" to "Downloading voice detector…",
+        "Whisper 標準" to "Whisper Standard", "Whisper 高準確" to "Whisper Accurate", "Whisper 中" to "Whisper Medium",
+        "Whisper 小" to "Whisper Small", "Whisper 快速" to "Whisper Base", "Whisper 最快" to "Whisper Tiny",
         "背景檢查" to "Background check", "僅 Wi-Fi" to "Wi-Fi only", "任何網路" to "Any network", "不檢查" to "Off",
         "要在背景自動下載，請把本 App 的省電策略設成「無限制」並允許自啟動；否則只會通知，點通知後才下載。" to
             "For background downloads set this app's battery policy to No restrictions and allow Autostart; otherwise you only get a notification and it downloads after you tap it.",
