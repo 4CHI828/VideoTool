@@ -34,6 +34,10 @@
 程式裡選「說明 → 檢查程式更新」會自動下載新版並替換（設定和語音模型都會保留）。
 也可以只下載 [VideoTool.exe](VideoTool/VideoTool.exe) 覆蓋舊檔。
 
+### 手機版（Android，測試中）
+- 下載 [VideoTool.apk](https://github.com/4CHI828/VideoTool/releases/download/android/VideoTool.apk)（約 75 MB，Android 10 以上）
+- 目前是第一階段：下載影片／MP3（YouTube、IG、FB、Threads、X、抖音、小紅書、TikTok、B 站），可以從其他 App「分享」直接下載
+
 ### 檔案說明
 
 | 檔案 | 用途 |
