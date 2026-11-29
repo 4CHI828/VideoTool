@@ -25,6 +25,10 @@ data class Job(
     val files: List<SavedFile> = emptyList(),
     val logs: List<String> = emptyList(),
     val startedAt: Long = 0L,
+    val tool: String = "",                      // 空字串＝下載；其他＝影片工具
+    val inputs: List<String> = emptyList(),     // 工具要處理的檔案（content:// 網址）
+    val names: List<String> = emptyList(),
+    val opts: String = "{}",
 )
 
 /** 毫秒 → 00:45 或 1:02:05 */
@@ -46,7 +50,14 @@ object Jobs {
         return j
     }
 
-    fun get(id: Int): Job? = list.value.firstOrNull { it.id == id }
+    fun addTool(tool: String, inputs: List<String>, names: List<String>, opts: String) {
+        val title = if (names.size == 1) names[0] else "${names.firstOrNull()} 等 ${names.size} 個"
+        val j = Job(nextId.getAndIncrement(), "tool:$tool", "", "", "", title = title,
+            tool = tool, inputs = inputs, names = names, opts = opts)
+        list.update { it + j }
+    }
+
+    fun get(id: Int): Job? =list.value.firstOrNull { it.id == id }
 
     fun update(id: Int, f: (Job) -> Job) {
         list.update { l -> l.map { if (it.id == id) f(it) else it } }

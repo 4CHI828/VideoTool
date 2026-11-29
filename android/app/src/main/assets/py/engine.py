@@ -577,6 +577,10 @@ def douyin_ytdlp(job):
 
 
 def run_job(job):
+    if job.get("tool"):                     # 手機上的影片工具（壓縮、轉 MP3、剪輯、合併）
+        import tools
+        tools.run(job, sys.modules[__name__])
+        return
     job["url"] = sc.clean_url(job["url"])
     CUR_URL[0] = job["url"]
     if job.get("browser"):

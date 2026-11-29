@@ -40,7 +40,7 @@ object Notify {
         val text = if (fail == 0) "全部完成，共 $ok 個" else "完成 $ok 個，失敗 $fail 個"
         val n = NotificationCompat.Builder(ctx, CH_DONE)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("下載完成")
+            .setContentTitle("處理完成")
             .setContentText(text)
             .setAutoCancel(true)
             .setContentIntent(openApp(ctx))

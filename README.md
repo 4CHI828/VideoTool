@@ -40,7 +40,8 @@
 
 ### 手機版（Android，測試中）
 - 下載 [VideoTool.apk](https://github.com/4CHI828/VideoTool/releases/download/android/VideoTool.apk)（約 75 MB，Android 10 以上）
-- 目前是第一階段：下載影片／MP3（YouTube、IG、FB、Threads、X、抖音、小紅書、TikTok、B 站），可以從其他 App「分享」直接下載
+- 下載影片／MP3（YouTube、IG、FB、Threads、X、抖音、小紅書、TikTok、B 站），可以從其他 App「分享」直接下載
+- 影片工具：壓縮、轉 MP3、剪輯、合併（處理手機裡的檔案）
 
 ### 檔案說明
 

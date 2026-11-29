@@ -128,6 +128,7 @@ fun MainScreen() {
     var showLogin by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<Job?>(null) }
+    val startTool = rememberToolStarter()
 
     var newVer by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { thread { Updater.check()?.let { newVer = it.second } } }
@@ -216,6 +217,7 @@ fun MainScreen() {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            item { ToolButtons(onPick = startTool) }
             items(jobs.reversed(), key = { it.id }) { j ->
                 JobCard(j,
                     onCancel = { DownloadService.cancel(ctx, j.id) },
@@ -233,12 +235,13 @@ fun MainScreen() {
         val all = buildString {
             if (d.detail.isNotEmpty()) append(d.detail).append("\n\n")
             if (d.raw.isNotEmpty()) append("原始訊息：\n").append(d.raw).append("\n\n")
-            append("網址：").append(d.url).append("\n")
+            if (d.tool.isEmpty()) append("網址：").append(d.url).append("\n")
+            else append("檔案：").append(d.names.joinToString("、")).append("\n")
             if (d.logs.isNotEmpty()) append("\n").append(d.logs.joinToString("\n"))
         }
         AlertDialog(
             onDismissRequest = { detail = null },
-            title = { Text(d.short.ifEmpty { "下載紀錄" }) },
+            title = { Text(d.short.ifEmpty { if (d.tool.isEmpty()) "下載紀錄" else "處理紀錄" }) },
             text = {
                 SelectionContainer {
                     Text(all, modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -384,7 +387,7 @@ fun JobCard(
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Text(j.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            if (j.title != j.url) {
+            if (j.title != j.url && j.tool.isEmpty()) {
                 Text(j.url, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -398,7 +401,7 @@ fun JobCard(
                 Text(j.status + pct + if (j.speed.isNotEmpty()) "  ${j.speed}" else "",
                     color = color, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f),
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(when (j.fmt) { "mp3" -> "MP3"; "both" -> "MP3+MP4"; else -> "MP4" },
+                Text(TOOL_NAMES[j.tool] ?: when (j.fmt) { "mp3" -> "MP3"; "both" -> "MP3+MP4"; else -> "MP4" },
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (j.state == JobState.RUN && j.startedAt > 0) {

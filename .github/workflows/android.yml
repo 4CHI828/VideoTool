@@ -51,7 +51,7 @@ jobs:
           gh release delete android --yes --cleanup-tag || true
           gh release create android VideoTool.apk --target "${{ github.sha }}" --latest=false \
             --title "手機版 1.0.${{ github.run_number }}" \
-            --notes "奇奇828 影片工具 Android 版（第一階段：下載）。手機下載 VideoTool.apk 後安裝。換過簽章金鑰：舊版裝不上去的話，請先解除安裝舊版再安裝（網站登入狀態會清掉）。"
+            --notes "奇奇828 影片工具 Android 版（下載、壓縮、轉 MP3、剪輯、合併）。手機下載 VideoTool.apk 後安裝。換過簽章金鑰：舊版裝不上去的話，請先解除安裝舊版再安裝（網站登入狀態會清掉）。"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

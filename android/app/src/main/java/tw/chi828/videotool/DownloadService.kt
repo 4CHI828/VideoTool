@@ -12,8 +12,10 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -136,7 +138,7 @@ class DownloadService : Service() {
         lastNotify = now
         val run = Jobs.list.value.filter { it.state == JobState.RUN }
         val wait = Jobs.list.value.count { it.state == JobState.WAIT }
-        val title = if (run.size == 1) run[0].title else "下載中 ${run.size} 個" + if (wait > 0) "，等待 $wait 個" else ""
+        val title = if (run.size == 1) run[0].title else "處理中 ${run.size} 個" + if (wait > 0) "，等待 $wait 個" else ""
         val text = if (run.size == 1) "${run[0].status}  ${run[0].speed}  已用 ${clock(now - run[0].startedAt)}"
             else run.joinToString("、") { it.title.take(12) }
         val pct = if (run.isEmpty()) -1 else (run.map { it.pct }.average() * 100).toInt()
@@ -212,6 +214,32 @@ class DownloadService : Service() {
         cancel.delete()
         val spec = JSONObject()
             .put("url", job.url).put("fmt", job.fmt).put("vq", job.vq).put("aq", job.aq)
+        if (job.tool.isNotEmpty()) {
+            // 引擎只能讀一般檔案：先把選到的檔案複製到暫存區（做完會一起刪掉）
+            Jobs.update(id) { it.copy(status = "讀取檔案…") }
+            val copies = JSONArray()
+            try {
+                val inDir = File(dir, "in").apply { mkdirs() }
+                job.inputs.forEachIndexed { i, s ->
+                    val ext = job.names.getOrElse(i) { "" }.substringAfterLast('.', "mp4")
+                    val f = File(inDir, "$i.$ext")
+                    contentResolver.openInputStream(Uri.parse(s))?.use { input ->
+                        f.outputStream().use { input.copyTo(it, 1 shl 20) }
+                    } ?: throw IOException("打不開檔案")
+                    copies.put(f.absolutePath)
+                }
+            } catch (e: Exception) {
+                failCount.incrementAndGet()
+                Jobs.update(id) {
+                    it.copy(state = JobState.FAIL, status = "✘ 讀不到檔案", short = "讀不到檔案",
+                        detail = "請重新選一次檔案；也確認手機剩餘空間夠大。", raw = e.message ?: e.toString())
+                }
+                dir.deleteRecursively()
+                return
+            }
+            spec.put("tool", job.tool).put("inputs", copies).put("names", JSONArray(job.names))
+                .put("opts", JSONObject(job.opts))
+        }
         var r = runEngine(id, spec, dir, cancel)
         if (!r.done && !r.cancelled && siteOf(job.url) in browserSites && (Jobs.get(id)?.files?.isEmpty() != false)) {
             // 一般方式失敗 → 用內建瀏覽器打開頁面找影片（不用登入也看得到的內容）
