@@ -635,7 +635,43 @@ def expand(url):
     emit("playlist", title=info.get("title") or "", items=items)
 
 
+def channel(url, limit=20):
+    """訂閱用：頻道／播放清單最近的影片（新的在前面）"""
+    try:
+        url = sc.sub_url(sc.clean_url(url))
+        m = sc.IG_PROFILE_RE.match(url)
+        if m and m.group(1).lower() not in sc.IG_NOT_USER:
+            user, codes = sc.ig_profile_posts(m.group(1), None)
+            emit("channel", name="@" + user,
+                 items=[{"id": c, "url": f"https://www.instagram.com/p/{c}/", "title": c} for c in codes[:limit]])
+            return
+        cmd = ytdlp_cmd() + ["--flat-playlist", "-J", "--playlist-end", str(limit), "--no-warnings"]
+        if COOKIES.is_file():
+            cmd += ["--cookies", str(COOKIES)]
+        r = subprocess.run(cmd + [url], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=300)
+        if r.returncode != 0 or not r.stdout.strip():
+            raise RuntimeError((r.stderr.strip().splitlines() or ["讀取失敗"])[-1])
+        info = json.loads(r.stdout)
+        items = []
+        for e in info.get("entries") or []:
+            u = e.get("url") or e.get("webpage_url")
+            if u and not u.startswith("http"):
+                u = f"https://www.youtube.com/watch?v={e.get('id')}"
+            if u and e.get("id"):
+                items.append({"id": str(e["id"]), "url": u, "title": e.get("title") or u})
+        if not items:
+            raise RuntimeError("這個網址裡沒有影片清單（請貼頻道或播放清單的網址）。")
+        emit("channel", name=info.get("channel") or info.get("uploader") or info.get("title") or "", items=items)
+    except Exception as e:
+        short, detail = explain(str(e))
+        emit("error", short=short, detail=detail, raw=str(e)[:400])
+
+
 def main():
+    if len(sys.argv) >= 3 and sys.argv[1] == "channel":
+        channel(sys.argv[2])
+        return
     if len(sys.argv) >= 3 and sys.argv[1] == "classify":
         u = sc.clean_url(sys.argv[2])
         kind = sc.social_kind(u)

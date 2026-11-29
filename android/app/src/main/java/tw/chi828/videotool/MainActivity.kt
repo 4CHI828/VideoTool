@@ -44,7 +44,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -127,6 +126,10 @@ fun MainScreen() {
     var menu by remember { mutableStateOf(false) }
     var showLogin by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+    var showSubs by remember { mutableStateOf(false) }
+    var showTheme by remember { mutableStateOf(false) }
+    var showLang by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { Subs.checkDue(ctx.applicationContext) }      // 有沒有訂閱的新影片
     var detail by remember { mutableStateOf<Job?>(null) }
     val startTool = rememberToolStarter()
 
@@ -149,6 +152,9 @@ fun MainScreen() {
                     DropdownMenuItem(text = { Text("登入網站") }, onClick = { menu = false; showLogin = true })
                     DropdownMenuItem(text = { Text("更新下載引擎") }, onClick = { menu = false; Actions.update(ctx) })
                     DropdownMenuItem(text = { Text("清除已完成") }, onClick = { menu = false; Jobs.clearFinished() })
+                    DropdownMenuItem(text = { Text("訂閱頻道") }, onClick = { menu = false; showSubs = true })
+                    DropdownMenuItem(text = { Text("深色模式") }, onClick = { menu = false; showTheme = true })
+                    DropdownMenuItem(text = { Text("語言 Language") }, onClick = { menu = false; showLang = true })
                     DropdownMenuItem(text = { Text("關於／設定說明") }, onClick = { menu = false; showAbout = true })
                 }
             }
@@ -279,6 +285,16 @@ fun MainScreen() {
         )
     }
 
+    if (showSubs) SubscriptionDialog(ctx) { showSubs = false }
+    if (showTheme) {
+        PickDialog("深色模式", listOf("system" to "跟隨手機", "light" to "淺色", "dark" to "深色"), UiPrefs.theme,
+            onPick = { UiPrefs.setTheme(ctx, it); showTheme = false }, onClose = { showTheme = false })
+    }
+    if (showLang) {
+        PickDialog("語言 Language", listOf("system" to "跟隨手機", "zh" to "中文", "en" to "English"), UiPrefs.lang,
+            onPick = { UiPrefs.setLang(ctx, it); showLang = false }, onClose = { showLang = false })
+    }
+
     if (showAbout) {
         var ver by remember { mutableStateOf("讀取中…") }
         LaunchedEffect(Unit) { thread { ver = Engine.version(ctx) } }
@@ -398,7 +414,8 @@ fun JobCard(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val pct = if (j.state == JobState.RUN && j.pct > 0f) "  ${(j.pct * 100).toInt()}%" else ""
-                Text(j.status + pct + if (j.speed.isNotEmpty()) "  ${j.speed}" else "",
+                val speed = if (UiPrefs.english) j.speed.replace("剩", "left") else j.speed
+                Text(tr(j.status) + pct + if (speed.isNotEmpty()) "  ${tr(speed)}" else "",
                     color = color, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f),
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(TOOL_NAMES[j.tool] ?: when (j.fmt) { "mp3" -> "MP3"; "both" -> "MP3+MP4"; else -> "MP4" },
@@ -428,4 +445,22 @@ fun JobCard(
             }
         }
     }
+}
+
+/** 單選對話框（深色模式、語言） */
+@Composable
+private fun PickDialog(title: String, options: List<Pair<String, String>>, selected: String,
+                       onPick: (String) -> Unit, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(title) },
+        text = {
+            Column {
+                for ((key, label) in options) {
+                    TextButton(onClick = { onPick(key) }) { Text((if (key == selected) "● " else "○ ") + tr(label)) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("關閉") } }
+    )
 }

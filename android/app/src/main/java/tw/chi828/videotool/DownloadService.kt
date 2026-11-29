@@ -89,7 +89,7 @@ class DownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val n = Notify.progress(this, "奇奇828 影片工具", "準備下載…", -1)
+        val n = Notify.progress(this, tr("奇奇828 影片工具"), tr("準備下載…"), -1)
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(Notify.ID_PROGRESS, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -139,8 +139,8 @@ class DownloadService : Service() {
         lastNotify = now
         val run = Jobs.list.value.filter { it.state == JobState.RUN }
         val wait = Jobs.list.value.count { it.state == JobState.WAIT }
-        val title = if (run.size == 1) run[0].title else "處理中 ${run.size} 個" + if (wait > 0) "，等待 $wait 個" else ""
-        val text = if (run.size == 1) "${run[0].status}  ${run[0].speed}  已用 ${clock(now - run[0].startedAt)}"
+        val title = if (run.size == 1) run[0].title else tr("處理中 ${run.size} 個" + if (wait > 0) "，等待 $wait 個" else "")
+        val text = if (run.size == 1) "${tr(run[0].status)}  ${run[0].speed}  ${tr("已用 " + clock(now - run[0].startedAt))}"
             else run.joinToString("、") { it.title.take(12) }
         val pct = if (run.isEmpty()) -1 else (run.map { it.pct }.average() * 100).toInt()
         try {

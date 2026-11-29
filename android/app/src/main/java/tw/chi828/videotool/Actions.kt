@@ -18,7 +18,7 @@ object Actions {
     private val main = Handler(Looper.getMainLooper())
 
     fun toast(ctx: Context, text: String) {
-        main.post { Toast.makeText(ctx.applicationContext, text, Toast.LENGTH_LONG).show() }
+        main.post { Toast.makeText(ctx.applicationContext, tr(text), Toast.LENGTH_LONG).show() }
     }
 
     fun prefs(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)

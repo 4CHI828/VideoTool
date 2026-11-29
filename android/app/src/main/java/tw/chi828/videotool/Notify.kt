@@ -15,8 +15,8 @@ object Notify {
 
     fun createChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CH_PROGRESS, "下載進度", NotificationManager.IMPORTANCE_LOW))
-        nm.createNotificationChannel(NotificationChannel(CH_DONE, "下載完成", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CH_PROGRESS, tr("下載進度"), NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CH_DONE, tr("下載完成"), NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     private fun openApp(ctx: Context): PendingIntent = PendingIntent.getActivity(
@@ -37,10 +37,10 @@ object Notify {
 
     fun done(ctx: Context, ok: Int, fail: Int) {
         if (ok == 0 && fail == 0) return
-        val text = if (fail == 0) "全部完成，共 $ok 個" else "完成 $ok 個，失敗 $fail 個"
+        val text = tr(if (fail == 0) "全部完成，共 $ok 個" else "完成 $ok 個，失敗 $fail 個")
         val n = NotificationCompat.Builder(ctx, CH_DONE)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("處理完成")
+            .setContentTitle(tr("處理完成"))
             .setContentText(text)
             .setAutoCancel(true)
             .setContentIntent(openApp(ctx))
