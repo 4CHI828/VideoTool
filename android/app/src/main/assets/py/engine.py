@@ -41,20 +41,36 @@ def cancelled():
     return CANCEL.exists()
 
 
-SITES = [("youtu", "YouTube", "youtube.com"), ("instagram", "Instagram", "instagram.com"),
-         ("facebook|fb\\.watch", "Facebook", "facebook.com"), ("threads", "Threads", "threads."),
-         ("x\\.com|twitter", "X", "x.com"), ("douyin", "抖音", "douyin.com"),
-         ("xiaohongshu|xhslink|rednote", "小紅書", "xiaohongshu.com"), ("tiktok", "TikTok", "tiktok.com"),
-         ("bilibili|b23\\.tv", "Bilibili", "bilibili.com")]
+SITES = [("youtu", "YouTube", "youtube.com", ("SID", "__Secure-3PSID")),
+         ("instagram", "Instagram", "instagram.com", ("sessionid",)),
+         ("facebook|fb\\.watch", "Facebook", "facebook.com", ("c_user",)),
+         ("threads", "Threads", "threads.", ("sessionid",)),
+         ("x\\.com|twitter", "X", "x.com", ("auth_token",)), ("douyin", "抖音", "douyin.com", ("sessionid",)),
+         ("xiaohongshu|xhslink|rednote", "小紅書", "xiaohongshu.com", ("web_session",)),
+         ("tiktok", "TikTok", "tiktok.com", ("sessionid",)),
+         ("bilibili|b23\\.tv", "Bilibili", "bilibili.com", ("SESSDATA",))]
 DESKTOP_ONLY = re.compile(r"cookies\.txt|擴充功能|程式資料夾|Firefox|Edge|Chrome|瀏覽器")
 CUR_URL = [""]
 
 
 def site_of(url):
-    for pat, name, dom in SITES:
+    for pat, name, dom, _ in SITES:
         if re.search(pat, url or "", re.I):
             return name, dom
     return "網站", ""
+
+
+def logged_in(dom):
+    """cookies.txt 裡有沒有這個網站真正的登入憑證（光是打開過網頁也會有其他 cookies）"""
+    names = next((n for _, _, d, n in SITES if d == dom), ())
+    try:
+        for line in COOKIES.read_text(encoding="utf-8").splitlines():
+            f = line.split("\t")
+            if len(f) >= 7 and dom in f[0] and f[5] in names and f[6].strip():
+                return True
+    except OSError:
+        pass
+    return False
 
 
 def phone_text(t):
@@ -68,11 +84,7 @@ def phone_text(t):
     if keep and keep[-1] not in "。！？）":
         keep += "。"
     name, dom = site_of(CUR_URL[0])
-    logged = False
-    try:
-        logged = bool(dom) and dom in COOKIES.read_text(encoding="utf-8")
-    except OSError:
-        pass
+    logged = bool(dom) and logged_in(dom)
     tip = (f"你已經登入過 {name}，可能登入已過期：請在選單「登入網站」重新登入 {name} 後再試。" if logged
            else f"需要登入的話：在選單「登入網站」登入 {name} 後再試。")
     return (keep + ("\n" if keep else "") + tip).strip()

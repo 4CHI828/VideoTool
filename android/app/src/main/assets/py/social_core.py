@@ -1265,7 +1265,9 @@ def social_extract(url, log=None):
             log(f"（下載引擎抓不到，改用備援方式：{str(e)[:120]}）")
         try:
             return ig_web_extract(m.group(1), log)
-        except Exception:
+        except Exception as e2:
+            if log:
+                log(f"（備援方式也失敗：{str(e2)[:200]}）")
             raise e
 
 

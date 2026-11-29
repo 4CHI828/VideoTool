@@ -221,6 +221,7 @@ class DownloadService : Service() {
             } catch (e: Throwable) {
                 null
             }
+            if (g != null) Jobs.update(id) { it.copy(logs = it.logs + "內建瀏覽器：${g.diag}") }
             if (cancel.exists()) {
                 r = Outcome(false, true, "", "", "", 0, "")
             } else if (g != null && g.hasMedia) {
