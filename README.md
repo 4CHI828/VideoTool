@@ -18,6 +18,10 @@
 |---|---|
 | ![更多功能](screenshots/tools.png) | ![使用說明](screenshots/help.png) |
 
+| 上傳影片 |
+|---|
+| ![上傳影片](screenshots/upload.png) |
+
 ## 下載
 
 ### 第一次安裝（完整程式）
