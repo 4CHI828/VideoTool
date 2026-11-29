@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-29 00:55",
+  "version": "2026-11-29 19:10",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "d382f7b20bf35c36095bfece523c5a8cd062f5a1a2daad9dc37435bcf53e768f",
-  "size": 13676657,
-  "notes": "字幕重點摘要：每 3 分鐘一段的 YouTube 章節（4500 字以內）"
+  "sha256": "a36716b7cd4dd263e322902d16f4326a6acf1b218beb897364ee9dda1bd57348",
+  "size": 13678885,
+  "notes": "Instagram Reels 多一個不用登入的備援方式"
 }

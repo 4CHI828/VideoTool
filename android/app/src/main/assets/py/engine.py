@@ -28,7 +28,7 @@ def emit(ev, **kw):
 
 
 def log(text):
-    emit("log", v=str(text))
+    emit("log", v=phone_text(str(text)))
 
 
 def status(text):
@@ -39,23 +39,46 @@ def cancelled():
     return CANCEL.exists()
 
 
-PHONE_FIX = [
-    ("按「安裝／更新下載引擎」", "在選單按「更新下載引擎」"),
-    ("「安裝／更新下載引擎」", "選單裡的「更新下載引擎」"),
-    ("把瀏覽器匯出的 cookies.txt 放在程式資料夾", "在選單「登入網站」登入"),
-    ("匯出的 cookies.txt 放在程式資料夾", "在選單「登入網站」登入"),
-    ("cookies.txt 放在程式資料夾", "在選單「登入網站」登入"),
-    ("放在程式資料夾", "在選單「登入網站」登入"),
-    ("用 Firefox 登入 YouTube（程式會自動讀 Firefox 的登入狀態），", "在選單「登入網站」登入 YouTube，"),
-    ("Chrome／Edge 的登入狀態讀不到。", ""),
-]
+SITES = [("youtu", "YouTube", "youtube.com"), ("instagram", "Instagram", "instagram.com"),
+         ("facebook|fb\\.watch", "Facebook", "facebook.com"), ("threads", "Threads", "threads."),
+         ("x\\.com|twitter", "X", "x.com"), ("douyin", "抖音", "douyin.com"),
+         ("xiaohongshu|xhslink|rednote", "小紅書", "xiaohongshu.com"), ("tiktok", "TikTok", "tiktok.com"),
+         ("bilibili|b23\\.tv", "Bilibili", "bilibili.com")]
+DESKTOP_ONLY = re.compile(r"cookies\.txt|擴充功能|程式資料夾|Firefox|Edge|Chrome|瀏覽器")
+CUR_URL = [""]
+
+
+def site_of(url):
+    for pat, name, dom in SITES:
+        if re.search(pat, url or "", re.I):
+            return name, dom
+    return "網站", ""
+
+
+def phone_text(t):
+    """電腦版的說明（cookies.txt、程式資料夾、Firefox…）改成手機版的做法"""
+    t = t.replace("按「安裝／更新下載引擎」", "在選單按「更新下載引擎」").replace("「安裝／更新下載引擎」", "選單裡的「更新下載引擎」")
+    if not DESKTOP_ONLY.search(t):
+        return t
+    parts = re.split(r"(?<=[。；！？）])", t)
+    keep = "".join(p for p in parts if not DESKTOP_ONLY.search(p)).strip()
+    keep = re.sub(r"[；，、]+(?=。|$)", "", keep).replace("；。", "。")
+    if keep and keep[-1] not in "。！？）":
+        keep += "。"
+    name, dom = site_of(CUR_URL[0])
+    logged = False
+    try:
+        logged = bool(dom) and dom in COOKIES.read_text(encoding="utf-8")
+    except OSError:
+        pass
+    tip = (f"你已經登入過 {name}，可能登入已過期：請在選單「登入網站」重新登入 {name} 後再試。" if logged
+           else f"需要登入的話：在選單「登入網站」登入 {name} 後再試。")
+    return (keep + ("\n" if keep else "") + tip).strip()
 
 
 def explain(msg):
     short, detail = sc.explain_error(msg)
-    for a, b in PHONE_FIX:
-        detail = detail.replace(a, b)
-    return short, detail
+    return short, phone_text(detail)
 
 
 # ─────────── yt-dlp ───────────
@@ -355,6 +378,7 @@ def douyin_ytdlp(job):
 
 def run_job(job):
     job["url"] = sc.clean_url(job["url"])
+    CUR_URL[0] = job["url"]
     Path(job["out"]).mkdir(parents=True, exist_ok=True)
     if sc.social_kind(job["url"]) and sc.social_kind(job["url"]) != "ig_profile":
         try:

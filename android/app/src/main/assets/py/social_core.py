@@ -1136,6 +1136,54 @@ def ig_code_to_pk(code):
     return n
 
 
+IG_GQL_DOCS = ["8845758582119845", "10015901848480474", "25531498899829322"]
+
+
+def ig_graphql(code):
+    """不登入也常常可以用的網頁版 GraphQL 查詢（Instagram 網頁打開貼文時用的同一個查詢）"""
+    lsd = "AVqbxe3J_YA"
+    var = {"shortcode": code, "fetch_tagged_user_count": None, "hoisted_comment_id": None,
+           "hoisted_reply_id": None}
+    last = None
+    for doc in IG_GQL_DOCS:
+        data = urllib.parse.urlencode({
+            "av": "0", "__d": "www", "__user": "0", "__a": "1", "__req": "3", "lsd": lsd, "jazoest": "2957",
+            "fb_api_caller_class": "RelayModern", "fb_api_req_friendly_name": "PolarisPostActionLoadPostQueryQuery",
+            "variables": json.dumps(var), "server_timestamps": "true", "doc_id": doc}).encode()
+        h = {"User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded", "X-IG-App-ID": IG_APP_ID,
+             "X-FB-LSD": lsd, "X-ASBD-ID": "129477", "Sec-Fetch-Site": "same-origin", "Accept": "*/*",
+             "Origin": "https://www.instagram.com", "Referer": f"https://www.instagram.com/p/{code}/"}
+        tok = _cookie_value("csrftoken")
+        if tok:
+            h["X-CSRFToken"] = tok
+        try:
+            req = urllib.request.Request("https://www.instagram.com/graphql/query", data=data, headers=h)
+            with _opener().open(req, timeout=30) as r:
+                js = json.loads(r.read().decode("utf-8", "replace"))
+        except Exception as e:
+            last = e
+            continue
+        sm = (js.get("data") or {}).get("xdt_shortcode_media") or (js.get("data") or {}).get("shortcode_media")
+        if not sm:
+            last = RuntimeError("查詢沒有回傳貼文")
+            continue
+        kids = [(e or {}).get("node") or {} for e in ((sm.get("edge_sidecar_to_children") or {}).get("edges") or [])]
+        media = []
+        for nd in kids or [sm]:
+            dim = nd.get("dimensions") or {}
+            if nd.get("is_video") and nd.get("video_url"):
+                media.append(dict(kind="video", url=nd["video_url"], w=dim.get("width"), h=dim.get("height")))
+            elif nd.get("display_url"):
+                media.append(dict(kind="photo", url=nd["display_url"], w=dim.get("width"), h=dim.get("height")))
+        if not media:
+            last = RuntimeError("貼文裡沒有影片或照片")
+            continue
+        caps = ((sm.get("edge_media_to_caption") or {}).get("edges") or [{}])
+        text = ((caps[0] or {}).get("node") or {}).get("text") or ""
+        return ((sm.get("owner") or {}).get("username") or "instagram"), code, clean_title(text), media
+    raise RuntimeError(f"GraphQL：{last}")
+
+
 def ig_web_extract(code, log=None):
     """yt-dlp 抓不到時的備援：①登入（cookies.txt）用網頁版 API ②嵌入頁面（不需登入，公開貼文）"""
     errs = []
@@ -1152,6 +1200,13 @@ def ig_web_extract(code, log=None):
                     return user, code, clean_title(text), media
         except Exception as e:
             errs.append(f"API：{e}")
+    try:
+        got = ig_graphql(code)
+        if log:
+            log("（使用 Instagram 網頁查詢取得）")
+        return got
+    except Exception as e:
+        errs.append(str(e))
     for page in (f"https://www.instagram.com/p/{code}/embed/captioned/", f"https://www.instagram.com/p/{code}/embed/"):
         try:
             html = _unescape(_get(page, referer="https://www.instagram.com/"))
