@@ -22,12 +22,23 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      # 簽章金鑰放在 GitHub Secrets（Settings → Secrets and variables → Actions），不放在儲存庫
+      - name: Restore signing key
+        env:
+          VT_KEYSTORE_B64: ${{ secrets.VT_KEYSTORE_B64 }}
+          VT_KEYSTORE_PASS: ${{ secrets.VT_KEYSTORE_PASS }}
+        run: |
+          if [ -z "$VT_KEYSTORE_B64" ] || [ -z "$VT_KEYSTORE_PASS" ]; then
+            echo "::error::缺少 Secrets：VT_KEYSTORE_B64、VT_KEYSTORE_PASS"
+            exit 1
+          fi
+          echo "$VT_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
       - name: Build APK
         env:
-          VT_KEYSTORE: ${{ github.workspace }}/android/keystore/release.jks
-          VT_KEYSTORE_PASS: "BGj9P6fzsOdrYFy3i1ZFwKSD"
+          VT_KEYSTORE: ${{ runner.temp }}/release.p12
+          VT_KEYSTORE_PASS: ${{ secrets.VT_KEYSTORE_PASS }}
           VT_KEY_ALIAS: videotool
-          VT_KEY_PASS: "BGj9P6fzsOdrYFy3i1ZFwKSD"
+          VT_KEY_PASS: ${{ secrets.VT_KEYSTORE_PASS }}
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon --stacktrace assembleRelease
@@ -40,7 +51,7 @@ jobs:
           gh release delete android --yes --cleanup-tag || true
           gh release create android VideoTool.apk --target "${{ github.sha }}" --latest=false \
             --title "手機版 1.0.${{ github.run_number }}" \
-            --notes "奇奇828 影片工具 Android 版（第一階段：下載）。手機下載 VideoTool.apk 後安裝。"
+            --notes "奇奇828 影片工具 Android 版（第一階段：下載）。手機下載 VideoTool.apk 後安裝。換過簽章金鑰：舊版裝不上去的話，請先解除安裝舊版再安裝（網站登入狀態會清掉）。"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -26,6 +26,7 @@ android {
             val ks = System.getenv("VT_KEYSTORE")
             if (ks != null && file(ks).exists()) {
                 storeFile = file(ks)
+                storeType = "pkcs12"
                 storePassword = System.getenv("VT_KEYSTORE_PASS")
                 keyAlias = System.getenv("VT_KEY_ALIAS")
                 keyPassword = System.getenv("VT_KEY_PASS")
