@@ -271,7 +271,7 @@ function renderJob(j) {
   if (speed === "轉檔中") speed = "";
   if (j.now) j._skew = j.now - Date.now() / 1000;
   const run = j.state === "run";
-  const prog = run ? `${j.pct > 0 ? `<b class="c-pct">${Math.round(j.pct)}%</b>` : ""}${speed ? `<span class="c-speed">速度 ${esc(speed)}</span>` : ""}<span class="c-used" data-used="${j.id}">${esc(usedText(j))}</span>${left ? `<span class="c-left">剩餘 ${esc(left)}</span>` : ""}` : "";
+  const prog = run ? `${j.pct > 0 ? `<b class="c-pct">${Math.round(j.pct)}%</b>` : ""}${speed ? `<span class="c-speed">磁碟速度 ${esc(speed)}</span>` : ""}<span class="c-used" data-used="${j.id}">${esc(usedText(j))}</span>${left ? `<span class="c-left">剩餘 ${esc(left)}</span>` : ""}` : "";
   const outs = (j.outputs || []).slice(0, 6).map(p => /\.\w{2,5}$/.test(base(p))
     ? `<a href="/api/file?${new URLSearchParams({path: p, dl: 1})}" title="${esc(p)}">⬇ ${esc(base(p))}</a>`
     : `<span class="hint" title="${esc(p)}">📁 ${esc(base(p))}</span>`).join("");
@@ -279,6 +279,7 @@ function renderJob(j) {
     ${j.state === "run" ? `<div class="prog"><i style="width:${Math.max(2, j.pct)}%"></i></div>` : ""}
     <div class="s"><span>${esc(j.status)}</span>${prog}</div>
     ${j.state === "fail" && j.detail ? `<div class="hint">${esc(j.detail)}</div>` : ""}
+    <div class="tail">${(j.tail || []).map(x => `<div>${esc(x)}</div>`).join("")}</div>
     <div class="acts">${["wait", "run"].includes(j.state) ? `<button data-a="cancel">取消</button>` : `<button data-a="retry">重試</button><button data-a="remove">移除</button>`}
     <button data-a="log">紀錄</button>${outs}</div>`;
   el.querySelectorAll("button[data-a]").forEach(b => b.onclick = async () => {
@@ -312,6 +313,12 @@ function connectEvents() {
   es.addEventListener("remove", e => { const {id} = JSON.parse(e.data); JOBS.delete(id); document.getElementById("job" + id)?.remove(); });
   es.addEventListener("log", e => {
     const {id, v} = JSON.parse(e.data); const pre = $("#logPre");
+    const jj = JOBS.get(+id);
+    if (jj) {
+      jj.tail = [...(jj.tail || []), v].slice(-3);
+      const box = document.querySelector(`#job${id} .tail`);
+      if (box) box.innerHTML = jj.tail.map(x => `<div>${esc(x)}</div>`).join("");
+    }
     if (pre && pre.dataset.id == id) { const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20; pre.textContent += "\n" + v; if (atEnd) pre.scrollTop = pre.scrollHeight; }
   });
   es.onerror = () => { es.close(); setTimeout(() => { loadJobs(); connectEvents(); }, 3000); };

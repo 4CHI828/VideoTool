@@ -124,6 +124,7 @@ _dirty = [False]
 def summary(j):
     d = {k: v for k, v in j.items() if k not in ("logs", "spec") and not k.startswith("_")}
     d["now"] = time.time()          # 網頁用來算「已用時間」（NAS 和電腦的時鐘可能不一樣）
+    d["tail"] = [x for x in j.get("logs", [])[-6:] if x.strip()][-3:]   # 卡片上顯示的最近幾行訊息
     return d
 
 
@@ -323,7 +324,17 @@ def run_job(j):
         j["state"], j["pct"] = "done", 100
         used = fmt_eta(j["ended"] - j["started"]) or "0:01"
         n = len(j["outputs"])
-        j["status"] = (f"✔ 完成 {n} 個檔案" if n else "✔ 完成") + f"（用時 {used}）"
+        total_bytes = 0
+        for o in j["outputs"]:
+            try:
+                if os.path.isfile(o):
+                    total_bytes += os.path.getsize(o)
+            except OSError:
+                pass
+        dur = max(j["ended"] - j["started"], 0.001)
+        avg = f"，平均磁碟速度 {human_speed(total_bytes / dur)}" if total_bytes else ""
+        j["status"] = (f"✔ 完成 {n} 個檔案" if n else "✔ 完成") + f"（用時 {used}{avg}）"
+        add_log(j, f"耗時 {used}" + (f"，平均磁碟速度 {human_speed(total_bytes / dur)}" if total_bytes else ""))
     j["speed"] = j["eta"] = ""
     cancel.unlink(missing_ok=True)
     touch(j, True)

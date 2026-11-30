@@ -70,3 +70,5 @@ video#sPreview{max-width:100%;max-height:340px;margin:6px 0;border-radius:6px;ba
 .job .s>*{margin-right:12px}
 .c-pct{color:#1e88e5}.c-speed{color:#2e9e4f}.c-used{color:#ef6c00}.c-left{color:#9c27b0}
 @media (prefers-color-scheme:dark){.c-pct{color:#64b5f6}.c-speed{color:#66bb6a}.c-used{color:#ffa726}.c-left{color:#ce93d8}}
+
+.tail{margin:4px 0;font-size:12px;color:var(--muted);font-family:monospace;max-height:4.5em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.tail div{overflow:hidden;text-overflow:ellipsis}
