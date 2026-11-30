@@ -614,6 +614,8 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         path, q = self.parsed()
         try:
+            if path == "/favicon.ico":
+                return self.static("icons/favicon.ico")
             if path in ("/", "/index.html"):
                 return self.static("index.html")
             if path.startswith("/static/"):
