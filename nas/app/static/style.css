@@ -73,3 +73,19 @@ video#sPreview{max-width:100%;max-height:340px;margin:6px 0;border-radius:6px;ba
 
 .tail{margin:4px 0;font-size:12px;color:var(--muted);font-family:monospace;max-height:4.5em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.tail div{overflow:hidden;text-overflow:ellipsis}
 .jobcard-mini{margin-top:10px}
+.acc{border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0}
+.acc .row{margin-top:6px}
+.qrbox{background:#fff;width:200px;padding:6px;border-radius:6px;margin-top:8px}
+.qrbox svg{width:100%;height:auto;display:block}
+.chk-row{flex-wrap:wrap;gap:10px}
+.cues{max-height:50vh;overflow:auto;margin:8px 0}
+.cue{display:flex;gap:6px;align-items:center;margin-bottom:4px}
+.cue input{width:110px}
+.cue input.ct{flex:1;width:auto}
+.tl{position:relative;height:34px;background:var(--line);border-radius:6px;margin:8px 0;cursor:pointer;overflow:hidden}
+.tl-mark{position:absolute;top:0;bottom:0;width:3px;background:#e53935;transform:translateX(-1px)}
+.tl-mark.pend{background:#fb8c00}
+.tl-range{position:absolute;top:0;bottom:0;background:rgba(30,136,229,.35)}
+#sTlPos{position:absolute;top:0;bottom:0;width:2px;background:var(--accent);pointer-events:none}
+#sTlMarks{position:absolute;inset:0;pointer-events:none}
+.tl.hidden,#sTlBar.hidden{display:none}

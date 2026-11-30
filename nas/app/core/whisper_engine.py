@@ -103,7 +103,35 @@ def find_sherpa():
     for c in ([Path(env)] if env else []) + [vt._app_dir() / "sherpa" / exe]:
         if c.is_file():
             return c
+    if os.environ.get("VT_PLATFORM") == "nas" or _has_py_sherpa():
+        return _nas_sherpa(exe)
     raise WhisperError(f"找不到 {exe}。\n請確認程式資料夾裡有 sherpa 資料夾（解壓縮時要整個資料夾一起解出來）。")
+
+
+def _has_py_sherpa():
+    import importlib.util
+    return importlib.util.find_spec("sherpa_onnx") is not None
+
+
+def _nas_sherpa(exe):
+    """NAS：沒有命令列程式，改用 sherpa_shim.py（Python 版 sherpa-onnx）。包一個同名的啟動檔。"""
+    import shutil, stat
+    d = Path(os.environ.get("VT_CONFIG", "/config")) / "sherpa"
+    d.mkdir(parents=True, exist_ok=True)
+    wrap = d / exe
+    body = f'#!/bin/sh\nexec "{sys.executable}" "{Path(__file__).parent / "sherpa_shim.py"}" "$@"\n'
+    if not wrap.is_file() or wrap.read_text("utf-8") != body:
+        wrap.write_text(body, "utf-8")
+        wrap.chmod(wrap.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    vad = d / "silero_vad.onnx"
+    if not vad.is_file():                       # sherpa 用的 Silero VAD（和 whisper 的 VAD 檔不同）
+        import urllib.request
+        url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
+        tmp = vad.with_suffix(".part")
+        with urllib.request.urlopen(url, timeout=120) as r, open(tmp, "wb") as f:
+            shutil.copyfileobj(r, f)
+        os.replace(tmp, vad)
+    return wrap
 
 
 def sherpa_vad():
@@ -116,6 +144,8 @@ def sherpa_vad():
 def model_dirs():
     """可以放模型的資料夾：程式旁 whisper/models（優先），其次 %APPDATA%/VideoTool/models"""
     dirs = [whisper_dir() / "models"]
+    if os.environ.get("VT_CONFIG"):                      # NAS：模型放在 /config，重建映像檔也不會遺失
+        dirs.insert(0, Path(os.environ["VT_CONFIG"]) / "models")
     if os.name == "nt":
         dirs.append(Path(os.environ.get("APPDATA", Path.home())) / "VideoTool" / "models")
     else:

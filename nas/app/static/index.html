@@ -65,11 +65,21 @@
     </div>
     <p class="hint" id="sHint"></p>
     <video id="sPreview" controls class="hidden"></video>
+    <div id="sTl" class="tl hidden"><div id="sTlMarks"></div><div id="sTlPos"></div></div>
+    <div id="sTlBar" class="row hidden"><span id="sTlTime" class="hint"></span>
+      <button onclick="tlMark()" id="sTlBtn">在這裡加切點</button><button onclick="tlClear()">清除標記</button>
+      <span class="hint">點時間軸可跳到該時間；「分隔切點」「指定片段」模式會把標記寫進上面的時間欄位。</span></div>
     <div class="row"><button class="accent big" onclick="startSplit()">▶ 開始分割</button></div>
   </section>
 
   <section id="tab-compress" class="tab"><div id="compressForm"></div></section>
-  <section id="tab-subs" class="tab"><div class="oplist" id="subsList"></div><div id="subsForm"></div></section>
+  <section id="tab-subs" class="tab"><div class="oplist" id="subsList"></div><div id="subsForm"></div>
+    <h3>字幕編輯（SRT）</h3>
+    <div class="row"><span class="pathpick" style="flex:1"><input id="seFile" placeholder="選擇 NAS 上的 .srt 字幕檔"><button onclick="pickSrt()">…</button></span>
+      <button onclick="loadSrt()">載入</button></div>
+    <div id="seCues" class="cues"></div>
+    <div class="row"><button class="accent" onclick="saveSrt(false)">儲存（覆寫）</button><button onclick="saveSrt(true)">另存新檔</button></div>
+  </section>
 
   <section id="tab-download" class="tab">
     <label class="full">影片網址（可以一次貼很多個，一行一個）<textarea id="dUrls" rows="4" placeholder="https://www.youtube.com/watch?v=…"></textarea></label>
@@ -81,10 +91,36 @@
     </div>
     <div class="row"><button class="accent big" onclick="startDownload()">↓ 加入下載</button>
       <span class="hint">支援 YouTube、Bilibili、Instagram、Facebook、Threads、X、抖音、小紅書、TikTok 等。需要登入的內容請先在「⚙ 設定」上傳 cookies.txt。</span></div>
+    <h3>訂閱（定時檢查，有新影片就自動下載）</h3>
+    <div class="grid">
+      <label class="full">頻道或播放清單網址<input id="subUrl" placeholder="https://www.youtube.com/@頻道名稱"></label>
+      <label>檢查間隔<select id="subEvery"><option value="1">每 1 小時</option><option value="6" selected>每 6 小時</option><option value="12">每 12 小時</option><option value="24">每天</option></select></label>
+      <label class="chk"><input type="checkbox" id="subAll"> 第一次就下載清單裡的舊影片</label>
+      <label>存到<span class="pathpick"><input id="subOut" placeholder="選擇 NAS 資料夾"><button onclick="pickFolder('subOut')">…</button></span></label>
+    </div>
+    <div class="row"><button class="accent" onclick="addSub()">＋ 新增訂閱</button></div>
+    <ul id="subList" class="filelist"></ul>
   </section>
 
   <section id="tab-upload" class="tab">
-    <div class="empty">上傳到 YouTube、Google 雲端硬碟、B 站會在第三階段加入。</div>
+    <div class="grid">
+      <label class="full">要上傳的影片<span class="pathpick"><input id="uFile" placeholder="選擇 NAS 上的影片"><button onclick="pickUploadFile()">…</button></span></label>
+      <label>標題<input id="uTitle" placeholder="留空＝使用檔名"></label>
+      <label>標籤（用逗號分開）<input id="uTags"></label>
+      <label class="full">說明<textarea id="uDesc" rows="3"></textarea></label>
+      <label>YouTube 隱私<select id="uPriv"><option value="unlisted">不公開（有連結的人可看）</option><option value="public">公開</option><option value="private">私人</option></select></label>
+      <label>YouTube 播放清單（沒有就留空）<input id="uPlaylist"></label>
+      <label>雲端硬碟資料夾<input id="uFolder" value="VideoTool"></label>
+      <label>B 站分區<select id="uTid"><option value="21" selected>日常</option><option value="17">單機遊戲</option><option value="65">網路遊戲</option><option value="172">手機遊戲</option><option value="171">電子競技</option><option value="138">搞笑</option></select></label>
+    </div>
+    <div class="row chk-row">
+      <label class="chk"><input type="checkbox" id="uYt" checked> YouTube</label>
+      <label class="chk"><input type="checkbox" id="uDrive"> Google 雲端硬碟</label>
+      <label class="chk"><input type="checkbox" id="uBili"> B 站</label>
+      <button class="accent big" onclick="startUpload()">↑ 開始上傳</button>
+    </div>
+    <h3>帳號登入</h3>
+    <div id="uAccounts"></div>
   </section>
 
   <section id="tab-tools" class="tab"><div class="oplist" id="toolsList"></div><div id="toolsForm"></div></section>

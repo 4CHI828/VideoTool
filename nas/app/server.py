@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 import urllib.parse
 import urllib.request
 import zipfile
@@ -242,6 +243,11 @@ def run_job(j):
             spec_file = CONF / "tmp" / f"job_{j['id']}.json"
             spec_file.write_text(json.dumps(sp, ensure_ascii=False), "utf-8")
             cmd = [sys.executable, str(CORE / "engine.py"), "download", str(spec_file)]
+        elif j["kind"] == "upload":
+            spec_file = CONF / "tmp" / f"job_{j['id']}.json"
+            spec_file.write_text(json.dumps(sp, ensure_ascii=False), "utf-8")
+            env.update(VIDEOTOOL_PROGRESS="machine", VIDEOTOOL_STOPFILE=str(cancel))
+            cmd = [sys.executable, str(CORE / "upload_job.py"), str(spec_file)]
         else:
             env.update(VIDEOTOOL_PROGRESS="machine", VIDEOTOOL_STOPFILE=str(cancel))
             cmd = [sys.executable, str(CORE / "video_tool.py")] + sp["args"]
@@ -471,6 +477,15 @@ def add_jobs(body):
             if body.get(k):
                 args += ["--" + k, str(body[k])]
         return [new_job("vt", f"合併 {len(files)} 個影片：{Path(files[0]).name}", {"args": args})["id"]]
+    if t == "upload":
+        src = str(safe(body["file"]))
+        targets = [x for x in (body.get("targets") or []) if x in ("yt", "drive", "bili")]
+        if not targets:
+            raise ValueError("請至少選一個上傳位置")
+        sp = {"path": src, "targets": targets, "title": body.get("title") or "", "desc": body.get("desc") or "",
+              "tags": body.get("tags") or "", "privacy": body.get("privacy") or "unlisted",
+              "playlist": body.get("playlist") or "", "tid": body.get("tid") or 21, "folder": body.get("folder") or "VideoTool"}
+        return [new_job("upload", f"上傳 {Path(src).name} → {'、'.join({'yt': 'YouTube', 'drive': '雲端硬碟', 'bili': 'B 站'}[x] for x in targets)}", sp)["id"]]
     if t == "split":
         src = str(safe(body["file"]))
         how, val = body.get("how", "every"), (body.get("value") or "").replace("，", " ").replace(",", " ").split()
@@ -606,8 +621,30 @@ class H(BaseHTTPRequestHandler):
                                 if DATA.is_dir() else [], "settings": self.public_settings()})
             if path == "/api/fs":
                 return self.list_dir(q)
+            if path == "/api/sub/read":
+                import whisper_engine as we
+                f = safe(q.get("path"))
+                raw = f.read_bytes()
+                text = None
+                for enc in ("utf-8-sig", "utf-16", "big5", "utf-8"):
+                    try:
+                        text = raw.decode(enc)
+                        break
+                    except UnicodeError:
+                        continue
+                if text is None:
+                    return self.fail("無法讀取這個字幕檔的編碼", 400)
+                cues = we.parse_srt_simple(text)
+                return self.ok({"cues": [{"a": a, "b": b, "t": t} for a, b, t in cues]})
             if path == "/api/file":
                 return self.send_file(safe(q.get("path")), q.get("dl") == "1")
+            if path == "/api/upload-status":
+                import uploaders as up
+                return self.ok({"yt": up.google_logged_in("yt"), "drive": up.google_logged_in("drive"),
+                                "google_client": bool(up.google_client()), "bili": up.bili_logged_in(),
+                                "bili_user": (up.bili_user() if up.bili_logged_in() else "")})
+            if path == "/api/subs":
+                return self.ok({"subs": [{k: v for k, v in x.items() if k != "seen"} | {"seen_n": len(x.get("seen") or [])} for x in subs_load()]})
             if path == "/api/jobs":
                 with _jlock:
                     return self.ok({"jobs": [summary(JOBS[i]) for i in ORDER[-300:]]})
@@ -658,6 +695,64 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/upload":
                 return self.upload(q)
             b = self.body()
+            if path == "/api/google/start":
+                import uploaders as up
+                return self.ok({"url": up.google_web_start(b.get("part", "yt"))})
+            if path == "/api/google/finish":
+                import uploaders as up
+                try:
+                    up.google_web_finish(b.get("part", "yt"), b.get("url", ""))
+                except Exception as e:
+                    return self.fail(str(e), 400)
+                return self.ok({})
+            if path == "/api/google/logout":
+                import uploaders as up
+                up.google_logout() if b.get("part") in (None, "") else up._g_forget(b["part"])
+                return self.ok({})
+            if path == "/api/bili/qr":
+                import uploaders as up
+                url, code = up.bili_qr_start()
+                _BILI_PENDING["code"] = code
+                return self.ok({"svg": qr_svg(url)})
+            if path == "/api/bili/poll":
+                import uploaders as up
+                if "code" not in _BILI_PENDING:
+                    return self.ok({"state": "expired", "msg": "請先產生 QR Code"})
+                state, msg = up.bili_qr_poll(_BILI_PENDING["code"])
+                if state != "wait":
+                    _BILI_PENDING.clear()
+                return self.ok({"state": state, "msg": msg})
+            if path == "/api/bili/logout":
+                import uploaders as up
+                up.bili_logout()
+                return self.ok({})
+            if path == "/api/sub/save":
+                import whisper_engine as we
+                f = safe(b["path"])
+                if f.suffix.lower() != ".srt":
+                    return self.fail("目前只能儲存 SRT 字幕檔", 400)
+                cues = [(float(c["a"]), float(c["b"]), str(c["t"]).strip()) for c in b.get("cues", []) if str(c.get("t", "")).strip()]
+                out = safe(b["out"]) if b.get("out") else f
+                we.write_srt_simple(cues, out)
+                return self.ok({"path": str(out), "n": len(cues)})
+            if path == "/api/subs":
+                s = sub_add(b)
+                threading.Thread(target=sub_check, args=(s,), daemon=True).start()
+                return self.ok({"sub": s["id"]})
+            if path.startswith("/api/subs/"):
+                parts = path.split("/")
+                sid, act = parts[3], (parts[4] if len(parts) > 4 else "")
+                lst = subs_load()
+                cur = next((x for x in lst if x["id"] == sid), None)
+                if not cur:
+                    return self.fail("找不到訂閱", 404)
+                if act == "check":
+                    threading.Thread(target=sub_check, args=(cur,), daemon=True).start()
+                elif act == "toggle":
+                    subs_update(sid, enabled=not cur.get("enabled", True))
+                elif act == "delete":
+                    subs_save([x for x in lst if x["id"] != sid])
+                return self.ok({})
             if path == "/api/jobs":
                 return self.ok({"ids": add_jobs(b)})
             if path.startswith("/api/jobs/"):
@@ -712,6 +807,15 @@ class H(BaseHTTPRequestHandler):
                         kw.update(pw_hash="", salt="")
                 if "max_downloads" in b:
                     kw["max_downloads"] = max(1, min(8, int(b["max_downloads"])))
+                if "watch_dir" in b:
+                    wd = (b["watch_dir"] or "").strip()
+                    if wd:
+                        safe(wd)                      # 只能是 DATA 資料夾裡的路徑
+                    kw["watch_dir"] = wd
+                if "watch_action" in b:
+                    kw["watch_action"] = b["watch_action"] if b["watch_action"] in ("", "split") else ""
+                if "watch_min" in b:
+                    kw["watch_min"] = max(1, min(600, int(b["watch_min"] or 30)))
                 save_settings(**kw)
                 return self.ok({"settings": self.public_settings()})
             if path == "/api/cookies":
@@ -881,12 +985,192 @@ def auto_update_ytdlp():
         time.sleep(3600)
 
 
+_BILI_PENDING = {}
+
+
+def qr_svg(text):
+    import qrcodegen
+    qr = qrcodegen.QrCode.encode_text(text, qrcodegen.QrCode.Ecc.MEDIUM)
+    n, b = qr.get_size(), 4
+    rects = "".join(f'<rect x="{x + b}" y="{y + b}" width="1" height="1"/>'
+                    for y in range(n) for x in range(n) if qr.get_module(x, y))
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n + 2 * b} {n + 2 * b}" '
+            f'shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/>'
+            f'<g fill="#000">{rects}</g></svg>')
+
+
+# ───────── 訂閱：定時檢查頻道／播放清單，有新影片就自動下載 ─────────
+SUBS_FILE = CONF / "subs.json"
+_subs_lock = threading.Lock()
+_sub_busy = set()
+
+
+def subs_load():
+    try:
+        return json.loads(SUBS_FILE.read_text("utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def subs_save(lst):
+    with _subs_lock:
+        tmp = SUBS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(lst, ensure_ascii=False, indent=1), "utf-8")
+        os.replace(tmp, SUBS_FILE)
+
+
+def subs_update(sid, **kw):
+    with _subs_lock:
+        lst = subs_load()
+        for s in lst:
+            if s["id"] == sid:
+                s.update(kw)
+        tmp = SUBS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(lst, ensure_ascii=False, indent=1), "utf-8")
+        os.replace(tmp, SUBS_FILE)
+
+
+def sub_check(s):
+    """抓出清單裡的影片，沒看過的加入下載工作。第一次檢查時，只有勾「加入既有影片」才會下載舊影片。"""
+    if s["id"] in _sub_busy:
+        return
+    _sub_busy.add(s["id"])
+    try:
+        env = engine_env(CONF / "tmp" / "none")
+        r = subprocess.run([sys.executable, str(CORE / "engine.py"), "expand", s["url"]],
+                           capture_output=True, env=env, timeout=900)
+        items, err = [], ""
+        for line in r.stdout.decode("utf-8", "replace").splitlines():
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if ev.get("ev") == "playlist":
+                items = ev.get("items") or []
+                if ev.get("title") and not s.get("name"):
+                    subs_update(s["id"], name=ev["title"])
+            elif ev.get("ev") == "error":
+                err = f"{ev.get('short')}：{ev.get('detail')}"
+        if not items:
+            subs_update(s["id"], last_check=time.time(), last_msg="✘ " + (err or "讀不到影片"))
+            return
+        seen = set(s.get("seen") or [])
+        first = not s.get("init")
+        new = [it for it in items if it["url"] not in seen]
+        pick = new if (not first or s.get("first_all")) else []
+        sp = {"url": "", "fmt": s.get("fmt", "mp4"), "vq": s.get("vq", "1080"), "aq": s.get("aq", "192"),
+              "out": s.get("out") or str(DATA)}
+        for it in pick:
+            new_job("download", it.get("title") or it["url"], dict(sp, url=it["url"]))
+        seen.update(it["url"] for it in items)
+        msg = (f"已加入 {len(pick)} 部新影片" if pick else "沒有新影片") + f"（清單共 {len(items)} 部）"
+        subs_update(s["id"], last_check=time.time(), init=True, seen=list(seen)[-3000:], last_msg="✔ " + msg)
+    except Exception as e:
+        subs_update(s["id"], last_check=time.time(), last_msg="✘ " + str(e)[:120])
+    finally:
+        _sub_busy.discard(s["id"])
+
+
+def subs_loop():
+    while True:
+        time.sleep(60)
+        now = time.time()
+        for s in subs_load():
+            if not s.get("enabled", True) or s["id"] in _sub_busy:
+                continue
+            if now - s.get("last_check", 0) >= float(s.get("every_h", 6) or 6) * 3600:
+                threading.Thread(target=sub_check, args=(s,), daemon=True).start()
+
+
+def sub_add(body):
+    url = (body.get("url") or "").strip()
+    if not url.startswith(("http://", "https://")):
+        raise ValueError("請輸入影片頻道或播放清單的網址（要 http 或 https 開頭）")
+    s = dict(id=uuid.uuid4().hex[:8], url=url, name=body.get("name") or "", enabled=True,
+             every_h=max(1, int(body.get("every_h") or 6)), first_all=bool(body.get("first_all")),
+             fmt=body.get("fmt", "mp4"), vq=body.get("vq", "1080"), aq=body.get("aq", "192"),
+             out=str(safe(body.get("out") or str(DATA))), last_check=0, last_msg="等待第一次檢查…",
+             init=False, seen=[])
+    with _subs_lock:
+        lst = subs_load()
+        lst.append(s)
+        tmp = SUBS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(lst, ensure_ascii=False, indent=1), "utf-8")
+        os.replace(tmp, SUBS_FILE)
+    return s
+
+
+# ───────── 錄影資料夾自動處理：新錄影檔完成（一段時間不再變大）就自動分割 ─────────
+WATCH_FILE = CONF / "watched.json"
+VIDEO_EXT = {".mp4", ".mkv", ".flv", ".ts", ".mov", ".m4v", ".webm"}
+_watch_seen = {}          # 路徑 → (大小, 最後變動時間)
+
+
+def watch_done_set():
+    try:
+        return set(json.loads(WATCH_FILE.read_text("utf-8")))
+    except (OSError, ValueError):
+        return set()
+
+
+def watch_mark(path):
+    done = watch_done_set()
+    done.add(path)
+    tmp = WATCH_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(sorted(done)[-5000:], ensure_ascii=False), "utf-8")
+    os.replace(tmp, WATCH_FILE)
+
+
+def watch_scan():
+    st = settings()
+    wd = (st.get("watch_dir") or "").strip()
+    action = st.get("watch_action") or ""
+    if not wd or not Path(wd).is_dir() or action not in ("split",):
+        _watch_seen.clear()
+        return
+    minutes = max(1, int(st.get("watch_min") or 30))
+    done = watch_done_set()
+    now = time.time()
+    for f in Path(wd).rglob("*"):
+        if not f.is_file() or f.suffix.lower() not in VIDEO_EXT:
+            continue
+        if any(p.endswith("_分割") for p in f.parts):          # 自己切出來的檔案不再處理
+            continue
+        key = str(f)
+        if key in done:
+            continue
+        try:
+            size, mtime = f.stat().st_size, f.stat().st_mtime
+        except OSError:
+            continue
+        prev = _watch_seen.get(key)
+        if not prev or prev[0] != size:
+            _watch_seen[key] = (size, now)
+            continue
+        # 大小 3 分鐘沒變，而且最後修改也超過 3 分鐘，才當作錄完了
+        if now - prev[1] >= 180 and now - mtime >= 180 and size > 0:
+            watch_mark(key)
+            _watch_seen.pop(key, None)
+            args = ["split", key, "--every", f"{minutes}:00"]
+            new_job("vt", f"自動分割：{f.name}（每 {minutes} 分鐘）", {"args": args})
+            log("錄影自動分割：", key)
+
+
+def watch_loop():
+    while True:
+        time.sleep(30)
+        try:
+            watch_scan()
+        except Exception as e:
+            log("錄影資料夾檢查失敗：", e)
+
+
 def main():
     (CONF / "tmp").mkdir(exist_ok=True)
     for f in (CONF / "tmp").glob("cancel_*"):
         f.unlink(missing_ok=True)
     load_jobs()
-    for fn in (scheduler, save_jobs, auto_update_ytdlp):
+    for fn in (scheduler, save_jobs, auto_update_ytdlp, subs_loop, watch_loop):
         threading.Thread(target=fn, daemon=True).start()
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), H)
     srv.daemon_threads = True

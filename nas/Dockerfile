@@ -18,6 +18,10 @@ RUN curl -fsSL -o /tmp/deno.zip https://github.com/denoland/deno/releases/latest
  && curl -fsSL -o /opt/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp \
  && python3 /opt/yt-dlp --version
 
+# 語音轉字幕（SenseVoice，sherpa-onnx 的 Python 版）
+RUN pip install --no-cache-dir sherpa-onnx numpy \
+ && python3 -c "import sherpa_onnx, numpy; print('sherpa-onnx', sherpa_onnx.__version__)"
+
 COPY app /app
 EXPOSE 8828
 VOLUME ["/config"]

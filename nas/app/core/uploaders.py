@@ -744,3 +744,53 @@ def bili_upload(path, title, desc, tags, tid=21, copyright=1, source="", cover=N
         raise RuntimeError(f"B 站投稿失敗：{msg}（代碼 {js.get('code')}）")
     bvid = (js.get("data") or {}).get("bvid")
     return f"https://www.bilibili.com/video/{bvid}" if bvid else "https://member.bilibili.com/platform/upload-manager/article"
+
+
+# ───────── NAS 網頁版：Google 登入改成「貼上網址」（不需要在 Google 後台加網址）─────────
+# 電腦版的 Google 登入會在本機開一個臨時網址接收結果；NAS 的瀏覽器在別台電腦，
+# 所以這裡讓 Google 把結果導到 127.0.0.1（會顯示無法連線），使用者把網址列整段貼回網頁即可。
+G_REDIRECT = "http://127.0.0.1:53682"
+_G_PENDING = {}
+
+
+def google_web_start(part):
+    cl = google_client()
+    if not cl:
+        raise NeedLogin("還沒設定 Google 憑證檔")
+    verifier = _rand(48)
+    challenge = _b64url(hashlib.sha256(verifier.encode()).digest())
+    state = _rand(16)
+    _G_PENDING[part] = (verifier, state)
+    return "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
+        "client_id": cl[0], "redirect_uri": G_REDIRECT, "response_type": "code",
+        "scope": " ".join(GOOGLE_SCOPES[part]), "code_challenge": challenge, "code_challenge_method": "S256",
+        "state": state, "access_type": "offline", "prompt": "consent"})
+
+
+def google_web_finish(part, pasted):
+    pend = _G_PENDING.pop(part, None)
+    if not pend:
+        raise RuntimeError("請先按「取得登入網址」，再把登入後的網址貼回來")
+    verifier, state = pend
+    q = urllib.parse.parse_qs(urllib.parse.urlparse((pasted or "").strip()).query)
+    if q.get("error"):
+        raise RuntimeError("Google 登入被取消或失敗：" + q["error"][0])
+    if q.get("state", [""])[0] != state or not q.get("code"):
+        raise RuntimeError("網址不對：請複製「登入後頁面」的完整網址（會以 127.0.0.1 開頭，內容有 code= 和 state=）")
+    cid, secret = google_client()
+    st, _, body = Http.req("POST", "https://oauth2.googleapis.com/token", urllib.parse.urlencode({
+        "code": q["code"][0], "client_id": cid, "client_secret": secret, "redirect_uri": G_REDIRECT,
+        "grant_type": "authorization_code", "code_verifier": verifier}).encode(),
+        {"Content-Type": "application/x-www-form-urlencoded"})
+    js = Http.js(body)
+    if st != 200 or "access_token" not in js:
+        raise RuntimeError("Google 登入失敗：" + google_error(st, body))
+    granted = js.get("scope", "")
+    tok = {"access_token": js["access_token"], "refresh_token": js.get("refresh_token"),
+           "expires_at": time.time() + int(js.get("expires_in", 3600)) - 60, "scope": granted}
+    missing = [s.rsplit("/", 1)[-1] for s in GOOGLE_SCOPES[part] if s not in granted]
+    if len(missing) < len(GOOGLE_SCOPES[part]):
+        _g_save(part, tok)
+    if missing:
+        raise RuntimeError("授權時沒有勾選全部權限（缺：" + "、".join(missing) + "），請重新登入並全部勾選")
+    return True

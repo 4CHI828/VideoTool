@@ -137,7 +137,46 @@ const SPLIT_HINT = {
   clip: ["要擷取的片段", "例如 0:10-0:45 2:00-2:30（開始-結束，用空格分開）"],
   delete: ["要刪除的片段", "例如 0:00-0:05 1:00-1:30"],
   lengths: ["每段長度", "例如 30 1:00 45（剩下的自成最後一段）"]};
+const TL = {marks: [], pending: null, dur: 0};
+function tlSyncInput() {
+  const how = $("#sHow").value;
+  if (how === "at") $("#sVal").value = TL.marks.map(x => +x.toFixed(2)).join(" ");
+  else if (how === "clip" || how === "delete") $("#sVal").value = TL.marks.map(([a, b]) => `${+a.toFixed(2)}-${+b.toFixed(2)}`).join(" ");
+}
+function tlRender() {
+  const v = $("#sPreview"), dur = TL.dur || v.duration || 0;
+  const pct = t => (dur ? t / dur * 100 : 0) + "%";
+  let html = "";
+  if (["clip", "delete"].includes($("#sHow").value)) TL.marks.forEach(([a, b]) => html += `<span class="tl-range" style="left:${pct(a)};width:${(b - a) / dur * 100}%"></span>`);
+  TL.marks.forEach(x => { const t = Array.isArray(x) ? x[0] : x; html += `<i class="tl-mark" style="left:${pct(t)}"></i>`; });
+  if (TL.pending !== null) html += `<i class="tl-mark pend" style="left:${pct(TL.pending)}"></i>`;
+  $("#sTlMarks").innerHTML = html;
+}
+function tlClick(e) {
+  const v = $("#sPreview"), r = $("#sTl").getBoundingClientRect();
+  const dur = TL.dur || v.duration || 0; if (!dur) return;
+  v.currentTime = Math.min(dur, Math.max(0, (e.clientX - r.left) / r.width * dur));
+}
+function tlMark() {
+  const v = $("#sPreview"), how = $("#sHow").value, t = v.currentTime;
+  if (how === "at") TL.marks = [...TL.marks, t].sort((a, b) => a - b);
+  else if (how === "clip" || how === "delete") {
+    if (TL.pending === null) { TL.pending = t; $("#sTlBtn").textContent = "標記終點"; return tlRender(); }
+    const a = Math.min(TL.pending, t), b = Math.max(TL.pending, t);
+    TL.marks = [...TL.marks, [a, b]].sort((x, y) => (Array.isArray(x) ? x[0] : x) - (Array.isArray(y) ? y[0] : y));
+    TL.pending = null; $("#sTlBtn").textContent = "標記起點";
+  } else return toast("這個分割方式請用上面的欄位輸入");
+  tlSyncInput(); tlRender();
+}
+function tlClear() { TL.marks = []; TL.pending = null; $("#sTlBtn").textContent = "在這裡加切點"; tlSyncInput(); tlRender(); }
+function tlUpdateBar() {
+  const how = $("#sHow").value, on = ["at", "clip", "delete"].includes(how);
+  $("#sTlBar").classList.toggle("hidden", !on); $("#sTl").classList.toggle("hidden", !$("#sPreview").src);
+  $("#sTlBtn").textContent = TL.pending !== null ? "標記終點" : "在這裡加切點";
+  if (how === "clip" || how === "delete") $("#sTlBtn").textContent = TL.pending !== null ? "標記終點" : "標記起點";
+}
 function splitHint() {
+  tlClear(); tlUpdateBar();
   const h = SPLIT_HINT[$("#sHow").value];
   $("#sValLabel").textContent = h[0]; $("#sVal").placeholder = h[1];
   $("#sHint").textContent = "時間格式：秒數、分:秒 或 時:分:秒。快速模式（不勾精準）很快、畫質不變，但切點可能早一兩秒。";
@@ -147,6 +186,18 @@ function previewSplit() {
   const v = $("#sPreview"), f = $("#sFile").value;
   if (!f) return v.classList.add("hidden");
   v.src = "/api/file?" + new URLSearchParams({path: f}); v.classList.remove("hidden");
+  if (!v.dataset.tl) {
+    v.dataset.tl = "1";
+    v.addEventListener("loadedmetadata", () => { TL.dur = v.duration; tlRender(); });
+    v.addEventListener("timeupdate", () => {
+      const d = TL.dur || v.duration || 0;
+      $("#sTlPos").style.left = d ? (v.currentTime / d * 100) + "%" : "0";
+      $("#sTlTime").textContent = `${fmtT(v.currentTime)} ／ ${fmtT(d)}`;
+    });
+    $("#sTl").addEventListener("click", tlClick);
+  }
+  TL.dur = 0; tlClear(); tlUpdateBar();
+  $("#sTl").classList.remove("hidden");
 }
 async function startSplit() {
   if (!$("#sFile").value) return toast("請先選擇影片");
@@ -306,6 +357,84 @@ setInterval(() => {                  // 已用時間每秒走
   document.querySelectorAll("[data-used]").forEach(el => { const j = JOBS.get(+el.dataset.used); if (j) el.textContent = usedText(j); });
 }, 1000);
 
+// ───────── 訂閱 ─────────
+async function loadSubs() {
+  const ul = $("#subList"); if (!ul) return;
+  const js = await api("/api/subs").catch(() => null); if (!js) return;
+  ul.innerHTML = "";
+  if (!js.subs.length) { ul.innerHTML = `<div class="empty">還沒有訂閱</div>`; return; }
+  for (const s of js.subs) {
+    const li = document.createElement("li");
+    li.innerHTML = `<span>${esc(s.name || s.url)}<br><small class="hint">每 ${s.every_h} 小時檢查 ・ 已記住 ${s.seen_n} 部 ・ ${esc(s.last_msg || "")}${s.last_check ? " ・ 上次 " + new Date(s.last_check * 1000).toLocaleString("zh-TW", {hour12: false}) : ""}</small></span>
+      <button data-a="check">立即檢查</button><button data-a="toggle">${s.enabled ? "暫停" : "啟用"}</button><button data-a="delete">刪除</button>`;
+    li.querySelectorAll("button[data-a]").forEach(b => b.onclick = async () => {
+      if (b.dataset.a === "delete" && !confirm("確定刪除這個訂閱？")) return;
+      await api(`/api/subs/${s.id}/${b.dataset.a}`, {});
+      loadSubs();
+    });
+    ul.appendChild(li);
+  }
+}
+async function addSub() {
+  const url = $("#subUrl").value.trim();
+  if (!url) return toast("請先輸入網址");
+  try {
+    await api("/api/subs", {url, every_h: +$("#subEvery").value, first_all: $("#subAll").checked, out: $("#subOut").value.trim(),
+      fmt: $("#dFmt").value, vq: $("#dVq").value, aq: $("#dAq").value});
+    $("#subUrl").value = ""; toast("已新增訂閱，會馬上檢查一次"); loadSubs();
+  } catch (e) { toast(e.message); }
+}
+setInterval(loadSubs, 30000);
+
+// ───────── 上傳 ─────────
+async function pickUploadFile() { const ps = await browse({mode: "file", kind: "video", title: "選擇要上傳的影片"}); if (ps && ps[0]) $("#uFile").value = ps[0]; }
+async function startUpload() {
+  const file = $("#uFile").value.trim();
+  if (!file) return toast("請先選擇影片");
+  const targets = [$("#uYt").checked && "yt", $("#uDrive").checked && "drive", $("#uBili").checked && "bili"].filter(Boolean);
+  if (!targets.length) return toast("請至少勾選一個上傳位置");
+  try {
+    await api("/api/jobs", {type: "upload", file, targets, title: $("#uTitle").value.trim(), desc: $("#uDesc").value,
+      tags: $("#uTags").value, privacy: $("#uPriv").value, playlist: $("#uPlaylist").value.trim(),
+      folder: $("#uFolder").value.trim(), tid: +$("#uTid").value});
+    toast("已加入工作：上傳"); jobsIntoView();
+  } catch (e) { toast(e.message); }
+}
+async function loadUploadAccounts() {
+  const box = $("#uAccounts"); if (!box) return;
+  const s = await api("/api/upload-status").catch(() => null); if (!s) return;
+  const gDone = s.yt && s.drive;
+  box.innerHTML = `
+    <div class="acc"><b>Google（YouTube ＋ 雲端硬碟）</b>：${gDone ? "已登入" : `${s.yt ? "" : "YouTube 未登入 "}${s.drive ? "" : "雲端硬碟未登入"}`}
+      ${s.google_client ? "" : `<div class="hint">請先在「⚙ 設定」上傳 Google 憑證檔（電腦版應用程式的 JSON）</div>`}
+      <div class="row"><button id="gStart" ${s.google_client ? "" : "disabled"}>① 取得登入網址</button>
+        <span class="hint">用電腦或手機打開網址登入。登入後瀏覽器會跳到「無法連線」的頁面，把那一頁的完整網址複製貼到下面。</span></div>
+      <div class="row"><input id="gUrl" placeholder="貼上登入後頁面的完整網址（http://127.0.0.1:53682/…）"><button id="gFinish">② 完成登入</button>
+        ${gDone ? `<button id="gOut">登出</button>` : ""}</div></div>
+    <div class="acc"><b>B 站</b>：${s.bili ? "已登入 " + esc(s.bili_user || "") : "未登入"}
+      <div class="row"><button id="bQr">產生 QR Code</button>${s.bili ? `<button id="bOut">登出</button>` : ""}</div>
+      <div id="bQrBox"></div></div>`;
+  $("#gStart").onclick = async () => { const r = await api("/api/google/start", {part: "yt"}); window.open(r.url, "_blank"); toast("已在新分頁開啟登入頁，請登入後複製網址"); };
+  $("#gFinish").onclick = async () => {
+    try { await api("/api/google/finish", {part: "yt", url: $("#gUrl").value}); toast("Google 登入完成"); loadUploadAccounts(); }
+    catch (e) { toast(e.message); }
+  };
+  if ($("#gOut")) $("#gOut").onclick = async () => { await api("/api/google/logout", {part: ""}); loadUploadAccounts(); };
+  $("#bQr").onclick = async () => {
+    const r = await api("/api/bili/qr", {});
+    $("#bQrBox").innerHTML = `<div class="qrbox">${r.svg}</div><div class="hint" id="bMsg">請用 B 站 App 掃描，並在手機上確認登入</div>`;
+    const timer = setInterval(async () => {
+      const p = await api("/api/bili/poll", {}).catch(() => null);
+      if (!p) return;
+      if (p.state === "ok") { clearInterval(timer); toast("B 站登入完成"); loadUploadAccounts(); }
+      else if (p.state === "expired") { clearInterval(timer); $("#bMsg").textContent = p.msg; }
+      else $("#bMsg").textContent = p.msg;
+    }, 2000);
+  };
+  if ($("#bOut")) $("#bOut").onclick = async () => { await api("/api/bili/logout", {}); loadUploadAccounts(); };
+}
+document.addEventListener("click", e => { if (e.target.closest("#tabs button[data-tab=upload]")) loadUploadAccounts(); });
+
 async function showLog(id) {
   const js = await api(`/api/jobs/${id}`);
   const j = js.job;
@@ -344,6 +473,10 @@ async function openSettings() {
     <label>登入密碼（目前${s.password ? "已設定" : "沒有設定，任何人都能使用"}）
       <span class="pathpick"><input id="stPw" type="password" placeholder="輸入新密碼；留空按儲存＝取消密碼"><button id="stPwBtn">儲存</button></span></label>
     <label>同時下載數量<span class="pathpick"><input id="stMax" type="number" min="1" max="8" value="${s.max_downloads}"><button id="stMaxBtn">儲存</button></span></label>
+    <label>錄影資料夾（新錄影完成後自動處理）<span class="pathpick"><input id="stWd" value="${esc(s.watch_dir || "")}" placeholder="選擇 NAS 上的資料夾（留空＝不處理）"><button id="stWdPick">…</button></span></label>
+    <label>自動處理方式<select id="stWa"><option value="" ${!s.watch_action ? "selected" : ""}>不處理</option><option value="split" ${s.watch_action === "split" ? "selected" : ""}>每隔幾分鐘自動分割</option></select></label>
+    <label>分割長度（分鐘）<input id="stWm" type="number" min="1" max="600" value="${s.watch_min || 30}"></label>
+    <div class="row"><button id="stWBtn">儲存錄影設定</button></div>
     <label>cookies.txt（需要登入的影片用）：${s.cookies ? "已上傳（" + esc(s.cookies_sites.join("、")) + "）" : "還沒上傳"}
       <span class="pathpick"><input type="file" id="stCk" accept=".txt"><button id="stCkDel">刪除</button></span>
       <span class="fhint">在電腦瀏覽器登入網站後，用擴充功能（例如 Get cookies.txt LOCALLY）匯出 cookies.txt，再選擇上傳。</span></label>
@@ -351,6 +484,8 @@ async function openSettings() {
     <label>程式版本：${esc(INFO.version)}<span><button id="stUp">檢查程式更新</button></span></label></div>`);
   $("#stPwBtn").onclick = async () => { await api("/api/settings", {password: $("#stPw").value}); toast($("#stPw").value ? "已設定密碼" : "已取消密碼"); closeModal(); };
   $("#stMaxBtn").onclick = async () => { await api("/api/settings", {max_downloads: +$("#stMax").value}); toast("已儲存"); };
+  $("#stWdPick").onclick = async () => { const d = await browse({mode: "folder", title: "選擇錄影資料夾"}); if (d) $("#stWd").value = d; };
+  $("#stWBtn").onclick = async () => { await api("/api/settings", {watch_dir: $("#stWd").value.trim(), watch_action: $("#stWa").value, watch_min: +$("#stWm").value}); toast("已儲存錄影設定"); };
   $("#stCk").onchange = async e => { const t = await e.target.files[0].text(); await api("/api/cookies", {text: t}); toast("已上傳 cookies.txt"); openSettings(); };
   $("#stCkDel").onclick = async () => { await api("/api/cookies", {text: ""}); toast("已刪除"); openSettings(); };
   $("#stYt").onclick = async e => { e.target.disabled = true; e.target.textContent = "更新中…"; const r = await api("/api/ytdlp-update", {}).catch(() => null); if (r) toast("下載引擎：" + r.version); openSettings(); };
@@ -401,6 +536,48 @@ async function init() {
   ["dFmt", "dVq", "dAq", "dOut"].forEach(k => { const v = localStorage.getItem(k); if (v) $("#" + k).value = v; });
   if (!$("#dOut").value && INFO.roots.length) $("#dOut").value = INFO.data + "/" + INFO.roots[0];
   showTab(localStorage.getItem("tab") || "merge");
-  await loadJobs(); connectEvents(); checkUpdate(false);
+  await loadJobs(); loadSubs(); connectEvents(); checkUpdate(false);
 }
 init();
+
+
+// ───────── 字幕編輯 ─────────
+let SE_CUES = [];
+function fmtT(x) { x = Math.max(0, x); const h = Math.floor(x / 3600), m = Math.floor(x % 3600 / 60), s = x % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${s.toFixed(3).padStart(6, "0")}`; }
+async function pickSrt() { const ps = await browse({mode: "file", kind: "subtitle", title: "選擇字幕檔"}); if (ps && ps[0]) $("#seFile").value = ps[0]; }
+async function loadSrt() {
+  const p = $("#seFile").value.trim(); if (!p) return toast("請先選擇字幕檔");
+  try {
+    const js = await api(`/api/sub/read?path=${encodeURIComponent(p)}`);
+    SE_CUES = js.cues; renderCues();
+  } catch (e) { toast(e.message); }
+}
+function renderCues() {
+  const box = $("#seCues");
+  if (!SE_CUES.length) { box.innerHTML = `<div class="empty">沒有字幕</div>`; return; }
+  box.innerHTML = SE_CUES.map((c, i) => `<div class="cue"><span class="hint">${i + 1}</span>
+    <input data-k="a" data-i="${i}" value="${fmtT(c.a)}" title="開始時間（秒數）"><input data-k="b" data-i="${i}" value="${fmtT(c.b)}" title="結束時間（秒數）">
+    <input data-k="t" data-i="${i}" value="${esc(c.t)}" class="ct">
+    <button data-del="${i}">✕</button></div>`).join("");
+  box.querySelectorAll("input").forEach(inp => inp.onchange = () => {
+    const c = SE_CUES[+inp.dataset.i], k = inp.dataset.k;
+    if (k === "t") c.t = inp.value; else c[k] = parseT(inp.value, c[k]);
+    renderCues();
+  });
+  box.querySelectorAll("button[data-del]").forEach(b => b.onclick = () => { SE_CUES.splice(+b.dataset.del, 1); renderCues(); });
+}
+function parseT(s, fallback) {
+  const m = s.trim().split(":").map(Number);
+  if (m.some(isNaN)) return fallback;
+  return m.length === 3 ? m[0] * 3600 + m[1] * 60 + m[2] : m.length === 2 ? m[0] * 60 + m[1] : m[0];
+}
+async function saveSrt(asNew) {
+  const p = $("#seFile").value.trim(); if (!p || !SE_CUES.length) return toast("請先載入字幕");
+  let out = "";
+  if (asNew) { out = p.replace(/\.srt$/i, "") + "_編輯.srt"; }
+  try {
+    const r = await api("/api/sub/save", {path: p, out, cues: SE_CUES});
+    toast(`已儲存 ${r.n} 句字幕`);
+  } catch (e) { toast(e.message); }
+}
