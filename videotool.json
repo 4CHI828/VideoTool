@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-30 09:05",
+  "version": "2026-11-30 10:10",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "03b4c83a7ee04b07be84c3258aba76fa70419f9054e68d90433e5398fc1e90dc",
-  "size": 13215466,
-  "notes": "開程式就檢查新版；所有分頁可以捲動"
+  "sha256": "263ad55bdc464f1490cc40dffca77b89b00d4352ce70934b4e9d4dd0d1b176e0",
+  "size": 13216986,
+  "notes": "上傳分頁可以拖曳影片進來"
 }
