@@ -127,9 +127,9 @@ def set_google_client(path):
     js = json.loads(Path(path).read_text("utf-8"))
     c = js.get("installed") or js.get("web") or js
     if "client_id" not in c or "client_secret" not in c:
-        raise ValueError("這不是 OAuth 用戶端的 JSON 檔（找不到 client_id）。請在「憑證」下載「電腦版應用程式」的 JSON。")
+        raise ValueError("這不是 OAuth 用戶端的 JSON 檔（找不到 client_id）。請在「憑證」下載「電視與受限輸入裝置」類型的 JSON。")
     if "web" in js:
-        raise ValueError("這是「網頁應用程式」的憑證，請改建立「電腦版應用程式」類型的 OAuth 用戶端。")
+        raise ValueError("這是「網頁應用程式」的憑證，請改建立「電視與受限輸入裝置」類型的 OAuth 用戶端。")
     (conf_dir() / _G_CLIENT).write_text(json.dumps({"client_id": c["client_id"],
                                                     "client_secret": c["client_secret"]}), "utf-8")
 
@@ -797,3 +797,61 @@ def google_web_finish(part, pasted):
     if missing:
         raise RuntimeError("授權時沒有勾選全部權限（缺：" + "、".join(missing) + "），請重新登入並全部勾選")
     return True
+
+
+# ───────── NAS 網頁版：裝置授權流程（顯示代碼，到 google.com/device 輸入即可）─────────
+_G_DEVICE = {}
+
+
+def google_device_start(part):
+    cl = google_client()
+    if not cl:
+        raise NeedLogin("還沒設定 Google 憑證檔")
+    st, _, body = Http.req("POST", "https://oauth2.googleapis.com/device/code", urllib.parse.urlencode({
+        "client_id": cl[0], "scope": " ".join(GOOGLE_SCOPES[part])}).encode(),
+        {"Content-Type": "application/x-www-form-urlencoded"})
+    js = Http.js(body)
+    if st != 200 or "device_code" not in js:
+        raise RuntimeError("無法開始 Google 登入：" + google_error(st, body) +
+                           "（請確認憑證是「電視與受限輸入裝置」類型）")
+    _G_DEVICE[part] = {"code": js["device_code"], "interval": int(js.get("interval", 5)),
+                       "expires": time.time() + int(js.get("expires_in", 1800))}
+    return {"user_code": js["user_code"], "url": js.get("verification_url", "https://www.google.com/device")}
+
+
+def google_device_poll(part):
+    """回傳 ('ok', 缺少的權限清單) / ('wait', 說明) / ('expired', 說明) / ('denied', 說明)"""
+    p = _G_DEVICE.get(part)
+    if not p:
+        return "expired", "請先按「登入 Google」取得代碼"
+    if time.time() > p["expires"]:
+        _G_DEVICE.pop(part, None)
+        return "expired", "代碼已過期，請重新產生"
+    cl = google_client()
+    st, _, body = Http.req("POST", "https://oauth2.googleapis.com/token", urllib.parse.urlencode({
+        "client_id": cl[0], "client_secret": cl[1], "device_code": p["code"],
+        "grant_type": "urn:ietf:params:oauth:grant-type:device_code"}).encode(),
+        {"Content-Type": "application/x-www-form-urlencoded"})
+    js = Http.js(body)
+    err = js.get("error")
+    if err in ("authorization_pending", "slow_down"):
+        return "wait", "請到 google.com/device 輸入代碼並按同意"
+    if err == "access_denied":
+        _G_DEVICE.pop(part, None)
+        return "denied", "你拒絕了授權，或沒有勾選全部權限"
+    if err == "expired_token":
+        _G_DEVICE.pop(part, None)
+        return "expired", "代碼已過期，請重新產生"
+    if st != 200 or "access_token" not in js:
+        _G_DEVICE.pop(part, None)
+        return "denied", "Google 登入失敗：" + google_error(st, body)
+    _G_DEVICE.pop(part, None)
+    granted = js.get("scope", "")
+    tok = {"access_token": js["access_token"], "refresh_token": js.get("refresh_token"),
+           "expires_at": time.time() + int(js.get("expires_in", 3600)) - 60, "scope": granted}
+    missing = [s.rsplit("/", 1)[-1] for s in GOOGLE_SCOPES[part] if s not in granted]
+    if len(missing) < len(GOOGLE_SCOPES[part]):
+        _g_save(part, tok)
+    if missing:
+        return "denied", "授權時沒有勾選全部權限（缺：" + "、".join(missing) + "），請重新登入"
+    return "ok", ""

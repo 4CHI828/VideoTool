@@ -695,6 +695,13 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/upload":
                 return self.upload(q)
             b = self.body()
+            if path == "/api/google/device":
+                import uploaders as up
+                return self.ok(up.google_device_start(b.get("part", "yt")))
+            if path == "/api/google/device-poll":
+                import uploaders as up
+                state, msg = up.google_device_poll(b.get("part", "yt"))
+                return self.ok({"state": state, "msg": msg})
             if path == "/api/google/start":
                 import uploaders as up
                 return self.ok({"url": up.google_web_start(b.get("part", "yt"))})

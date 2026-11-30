@@ -404,22 +404,35 @@ async function loadUploadAccounts() {
   const box = $("#uAccounts"); if (!box) return;
   const s = await api("/api/upload-status").catch(() => null); if (!s) return;
   const gDone = s.yt && s.drive;
+  const one = (part, label, ok) => `<div class="row"><span>${label}：${ok ? "已登入" : "未登入"}</span>
+    ${ok ? `<button data-out="${part}">登出</button>` : `<button data-login="${part}" ${s.google_client ? "" : "disabled"}>登入${label}</button>`}</div>
+    <div id="dev_${part}"></div>`;
   box.innerHTML = `
-    <div class="acc"><b>Google（YouTube ＋ 雲端硬碟）</b>：${gDone ? "已登入" : `${s.yt ? "" : "YouTube 未登入 "}${s.drive ? "" : "雲端硬碟未登入"}`}
-      ${s.google_client ? "" : `<div class="hint">請先在「⚙ 設定」上傳 Google 憑證檔（電腦版應用程式的 JSON）</div>`}
-      <div class="row"><button id="gStart" ${s.google_client ? "" : "disabled"}>① 取得登入網址</button>
-        <span class="hint">用電腦或手機打開網址登入。登入後瀏覽器會跳到「無法連線」的頁面，把那一頁的完整網址複製貼到下面。</span></div>
-      <div class="row"><input id="gUrl" placeholder="貼上登入後頁面的完整網址（http://127.0.0.1:53682/…）"><button id="gFinish">② 完成登入</button>
-        ${gDone ? `<button id="gOut">登出</button>` : ""}</div></div>
+    <div class="acc"><b>Google</b>
+      ${s.google_client ? "" : `<div class="hint">請先在「⚙ 設定」上傳 Google 憑證檔（電視與受限輸入裝置類型）</div>`}
+      ${one("yt", "YouTube", s.yt)}${one("drive", "雲端硬碟", s.drive)}
+      <div class="hint">按「登入」後會出現一組代碼，用手機或電腦打開 google.com/device，輸入代碼並同意即可，這個頁面會自動完成登入。</div>
+    </div>
     <div class="acc"><b>B 站</b>：${s.bili ? "已登入 " + esc(s.bili_user || "") : "未登入"}
       <div class="row"><button id="bQr">產生 QR Code</button>${s.bili ? `<button id="bOut">登出</button>` : ""}</div>
       <div id="bQrBox"></div></div>`;
-  $("#gStart").onclick = async () => { const r = await api("/api/google/start", {part: "yt"}); window.open(r.url, "_blank"); toast("已在新分頁開啟登入頁，請登入後複製網址"); };
-  $("#gFinish").onclick = async () => {
-    try { await api("/api/google/finish", {part: "yt", url: $("#gUrl").value}); toast("Google 登入完成"); loadUploadAccounts(); }
-    catch (e) { toast(e.message); }
-  };
-  if ($("#gOut")) $("#gOut").onclick = async () => { await api("/api/google/logout", {part: ""}); loadUploadAccounts(); };
+  box.querySelectorAll("button[data-login]").forEach(b => b.onclick = async () => {
+    const part = b.dataset.login, holder = $("#dev_" + part);
+    try {
+      const r = await api("/api/google/device", {part});
+      holder.innerHTML = `<div class="devcode">代碼：<b>${esc(r.user_code)}</b>　<a href="${esc(r.url)}" target="_blank">打開 ${esc(r.url)}</a><div class="hint" id="devMsg_${part}">等待授權…</div></div>`;
+      const timer = setInterval(async () => {
+        const p = await api("/api/google/device-poll", {part}).catch(() => null);
+        if (!p) return;
+        if (p.state === "ok") { clearInterval(timer); toast("Google 登入完成"); loadUploadAccounts(); }
+        else if (p.state === "wait") { const m = $("#devMsg_" + part); if (m) m.textContent = p.msg; }
+        else { clearInterval(timer); const m = $("#devMsg_" + part); if (m) m.textContent = p.msg; }
+      }, 4000);
+    } catch (e) { toast(e.message); }
+  });
+  box.querySelectorAll("button[data-out]").forEach(b => b.onclick = async () => {
+    await api("/api/google/logout", {part: b.dataset.out}); loadUploadAccounts();
+  });
   $("#bQr").onclick = async () => {
     const r = await api("/api/bili/qr", {});
     $("#bQrBox").innerHTML = `<div class="qrbox">${r.svg}</div><div class="hint" id="bMsg">請用 B 站 App 掃描，並在手機上確認登入</div>`;
@@ -483,7 +496,7 @@ async function openSettings() {
       <span class="fhint">在電腦瀏覽器登入網站後，用擴充功能（例如 Get cookies.txt LOCALLY）匯出 cookies.txt，再選擇上傳。</span></label>
     <label>Google 憑證檔（上傳 YouTube、雲端硬碟用）：${gc.ok ? "已設定" : "還沒設定"}
       <span class="pathpick"><input type="file" id="stGc" accept=".json"><button id="stGcDel">刪除</button></span>
-      <span class="fhint">到 Google Cloud Console →「API 和服務」→「憑證」，建立「電腦版應用程式」類型的 OAuth 用戶端，下載 JSON 後在這裡上傳。（需同時啟用 YouTube Data API v3 和 Google Drive API）</span></label>
+      <span class="fhint">到 Google Cloud Console →「API 和服務」→「憑證」，建立「電視與受限輸入裝置」類型的 OAuth 用戶端，下載 JSON 後在這裡上傳。（需同時啟用 YouTube Data API v3 和 Google Drive API）</span></label>
     <label>下載引擎（yt-dlp）：${esc(yt.version)}　<span class="fhint">每天自動更新</span><span><button id="stYt">立即更新下載引擎</button></span></label>
     <label>程式版本：${esc(INFO.version)}<span><button id="stUp">檢查程式更新</button></span></label></div>`);
   $("#stPwBtn").onclick = async () => { await api("/api/settings", {password: $("#stPw").value}); toast($("#stPw").value ? "已設定密碼" : "已取消密碼"); closeModal(); };
