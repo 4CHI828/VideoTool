@@ -39,6 +39,7 @@ import re
 import tempfile
 import time
 from pathlib import Path
+import hwenc
 
 def _app_dir():
     if os.environ.get("VIDEOTOOL_HOME"):          # NAS 網頁版：資料放在 /config
@@ -551,7 +552,7 @@ def merge_reencode(files, infos, output, prog, width=None, height=None, fps=None
 
     cmd += ["-filter_complex", ";".join(filters),
             "-map", "[outv]", "-map", "[outa]",
-            "-c:v", "libx264", "-preset", preset, "-crf", str(crf),
+            *hwenc.h264_args(crf, preset),
             "-c:a", "aac", "-b:a", "192k",
             "-movflags", "+faststart", str(output)]
     print(f"輸出規格：{W}x{H} @ {FPS:g}fps")
@@ -748,7 +749,7 @@ def split_accurate(src, segs, out_dir, stem, ext, crf, preset, prog):
         cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
                "-ss", f"{st:.3f}", "-i", str(src), "-t", f"{en - st:.3f}",
                "-map", "0:v:0", "-map", "0:a?",
-               "-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p",
+               *hwenc.h264_args(crf, preset),
                "-c:a", "aac", "-b:a", "192k", str(out)]
         if ext in (".mp4", ".mov", ".m4v"):
             cmd[-1:-1] = ["-movflags", "+faststart"]

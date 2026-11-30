@@ -288,6 +288,12 @@ function renderJob(j) {
     await api(`/api/jobs/${j.id}/${a}`, {});
   });
   const n = [...JOBS.values()];
+  if (j.title && j.title.startsWith("合併")) {       // 合併分頁顯示最近一次合併的進度
+    const mp = $("#mergeProg");
+    if (mp) mp.innerHTML = ["wait", "run"].includes(j.state)
+      ? `<div class="t">${esc(j.title)}</div>${j.state === "run" ? `<div class="prog"><i style="width:${Math.max(2, j.pct)}%"></i></div>` : ""}<div class="s"><span>${esc(j.status)}</span>${prog}</div>`
+      : `<div class="s"><span>${esc(j.status)}</span></div>`;
+  }
   $("#jobsCount").textContent = `執行中 ${n.filter(x => x.state === "run").length}、等待 ${n.filter(x => x.state === "wait").length}、共 ${n.length} 個`;
 }
 function clockText(sec) {
@@ -315,7 +321,7 @@ function connectEvents() {
     const {id, v} = JSON.parse(e.data); const pre = $("#logPre");
     const jj = JOBS.get(+id);
     if (jj) {
-      jj.tail = [...(jj.tail || []), v].slice(-3);
+      jj.tail = [...(jj.tail || []), v].slice(-6);
       const box = document.querySelector(`#job${id} .tail`);
       if (box) box.innerHTML = jj.tail.map(x => `<div>${esc(x)}</div>`).join("");
     }

@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 import video_tool as vt
+import hwenc
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".gif", ".tif", ".tiff"}
 AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma", ".ac3"}
@@ -192,7 +193,7 @@ def venc(ext, codec="h264", crf=None, preset="veryfast"):
         if ext in (".mp4", ".mov", ".m4v"):
             args += ["-tag:v", "hvc1"]
         return args
-    return ["-c:v", "libx264", "-crf", str(crf or 20), "-preset", preset, "-pix_fmt", "yuv420p"]
+    return hwenc.h264_args(crf or 20, preset)
 
 
 def aenc(ext, bitrate="192k"):
@@ -949,8 +950,7 @@ def op_slideshow(p):
             parts.append(f"[{len(files)}:a:0]atrim=0:{total:.3f},afade=t=out:st={max(total - 2, 0):.3f}:d=2[a]")
             maps += ["-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
         cmd += script_arg("filter_complex", ";".join(parts), work) + maps + \
-               ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
-                "-t", f"{total:.3f}"] + mux_args(out) + [str(out)]
+               hwenc.h264_args(20, "veryfast") + ["-t", f"{total:.3f}"] + mux_args(out) + [str(out)]
         print(f"共 {len(files)} 張圖片，每張 {sec:g} 秒，影片長度約 {vt.fmt_time(total)}", flush=True)
         ffrun(cmd, total, [out])
     finally:

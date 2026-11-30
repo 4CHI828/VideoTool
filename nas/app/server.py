@@ -124,7 +124,7 @@ _dirty = [False]
 def summary(j):
     d = {k: v for k, v in j.items() if k not in ("logs", "spec") and not k.startswith("_")}
     d["now"] = time.time()          # 網頁用來算「已用時間」（NAS 和電腦的時鐘可能不一樣）
-    d["tail"] = [x for x in j.get("logs", [])[-6:] if x.strip()][-3:]   # 卡片上顯示的最近幾行訊息
+    d["tail"] = [x for x in j.get("logs", [])[-12:] if x.strip()][-6:]   # 卡片上顯示的最近 6 行訊息
     return d
 
 
