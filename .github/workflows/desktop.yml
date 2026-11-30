@@ -1,0 +1,40 @@
+name: 電腦版
+
+on:
+  push:
+    branches: [main]
+    paths: ["videotool.json", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 發布到 Releases（tag：desktop）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="$(python3 -c "import json;print(json.load(open('videotool.json',encoding='utf-8'))['version'])")"
+          python3 - "$V" > notes.md <<'PY'
+          import json, sys
+          v = sys.argv[1]
+          log = json.load(open("changelog.json", encoding="utf-8"))
+          print("奇奇828 影片工具 電腦版（Windows）\n")
+          print("- **VideoTool-Windows.zip**：完整程式（第一次安裝用，含 ffmpeg、下載引擎、語音辨識）。解壓縮後執行 `VideoTool.exe`")
+          print("- **VideoTool.exe**：只有主程式（已安裝的話，程式內按「檢查程式更新」即可，不用下載這個）\n")
+          print("## 最近更新\n")
+          for e in log[:8]:
+              print(f"**{e['version']}**")
+              for it in e["items"]:
+                  print(f"- {it}")
+              print()
+          PY
+          zip -qr VideoTool-Windows.zip VideoTool
+          cp VideoTool/VideoTool.exe VideoTool.exe
+          gh release delete desktop --yes --cleanup-tag || true
+          gh release create desktop VideoTool-Windows.zip VideoTool.exe videotool.json --target "${{ github.sha }}" \
+            --latest --title "電腦版 $V" --notes-file notes.md
