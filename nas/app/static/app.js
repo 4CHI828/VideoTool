@@ -46,39 +46,91 @@ function browse({mode = "file", kind = "", title = "選擇檔案", start = "", n
   return new Promise(resolve => {
     let cur = start || localStorage.getItem("lastDir") || "";
     let sel = new Set();
+    let all = {dirs: [], files: []};
+    const sortKey = localStorage.getItem("fsSort") || "time";
+    const recentKey = "recent_" + (kind || mode);
+    const recents = () => { try { return JSON.parse(localStorage.getItem(recentKey) || "[]"); } catch (e) { return []; } };
     openModal(title, `<div class="fs"><div class="row"><button id="fsUp">⬆ 上一層</button>
       <button id="fsMk">＋ 新資料夾</button><label class="chk" style="margin-left:auto"><button id="fsUpBtn">⬆ 上傳到這裡</button></label>
       <input type="file" id="fsFile" multiple class="hidden"></div>
-      <div class="path" id="fsPath"></div><div class="items" id="fsItems"></div>
+      <div class="crumbs" id="fsPath"></div>
+      <div class="row fs-tools"><input id="fsQ" placeholder="搜尋檔名…">
+        <select id="fsSort"><option value="time">時間（新→舊）</option><option value="time_asc">時間（舊→新）</option><option value="name">名稱</option><option value="size">大小（大→小）</option></select>
+        ${mode.startsWith("file") ? `<button id="fsAll">全選</button>` : ""}</div>
+      <div class="recents" id="fsRecent"></div>
+      <div class="items" id="fsItems"></div>
       ${mode === "save" ? `<label style="margin-top:8px">檔名<input id="fsName" value="${esc(name)}"></label>` : ""}
       <div class="row" style="justify-content:flex-end"><span class="hint" id="fsSel"></span>
       <button onclick="closeModal()">取消</button><button class="accent" id="fsOk">${mode === "folder" ? "選這個資料夾" : "確定"}</button></div></div>`);
-    async function load(path) {
-      let js;
-      try { js = await api("/api/fs?" + new URLSearchParams({path, kind: mode.startsWith("file") ? kind : ""})); }
-      catch (e) { if (path) return load(""); return; }
-      cur = js.path; sel.clear(); localStorage.setItem("lastDir", cur);
-      $("#fsPath").textContent = cur; $("#fsUp").disabled = !js.parent;
-      $("#fsUp").onclick = () => load(js.parent);
+    $("#fsSort").value = sortKey;
+    $("#fsSort").onchange = () => { localStorage.setItem("fsSort", $("#fsSort").value); render(); };
+    $("#fsQ").oninput = () => render();
+    const isFile = mode.startsWith("file");
+    const sizeTxt = () => { $("#fsSel").textContent = sel.size ? `已選 ${sel.size} 個` : ""; };
+    function crumbs(path) {
+      const root = "/data";
+      const rel = path.startsWith(root) ? path.slice(root.length) : path;
+      const parts = rel.split("/").filter(Boolean);
+      let acc = root, html = `<a data-p="${esc(root)}">NAS 分享資料夾</a>`;
+      for (const p of parts) { acc += "/" + p; html += ` ／ <a data-p="${esc(acc)}">${esc(p)}</a>`; }
+      $("#fsPath").innerHTML = html;
+      $("#fsPath").querySelectorAll("a[data-p]").forEach(a => a.onclick = () => load(a.dataset.p));
+    }
+    function fmtDate(t) { return t ? new Date(t * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"}) : ""; }
+    function render() {
+      const q = ($("#fsQ").value || "").trim().toLowerCase();
+      const key = $("#fsSort").value;
+      let files = all.files.filter(f => !q || f.name.toLowerCase().includes(q));
+      let dirs = all.dirs.filter(d => !q || d.name.toLowerCase().includes(q));
+      if (key === "time") files.sort((a, b) => b.mtime - a.mtime);
+      else if (key === "time_asc") files.sort((a, b) => a.mtime - b.mtime);
+      else if (key === "size") files.sort((a, b) => b.size - a.size);
+      else files.sort((a, b) => a.name.localeCompare(b.name, "zh-TW", {numeric: true}));
       const items = $("#fsItems"); items.innerHTML = "";
-      if (!js.dirs.length && !js.files.length) items.innerHTML = `<div class="empty">（這個資料夾沒有${mode.startsWith("file") ? "符合的檔案" : "子資料夾"}）</div>`;
-      for (const d of js.dirs) {
+      if (!dirs.length && !files.length) items.innerHTML = `<div class="empty">${q ? "沒有符合搜尋的項目" : `（這個資料夾沒有${isFile ? "符合的檔案" : "子資料夾"}）`}</div>`;
+      for (const d of dirs) {
         const el = document.createElement("div"); el.className = "it";
         el.innerHTML = `<span>📁</span><span class="n">${esc(d.name)}</span>`;
         el.onclick = () => load(d.path); items.appendChild(el);
       }
-      if (mode !== "folder") for (const f of js.files) {
-        const el = document.createElement("div"); el.className = "it";
-        el.innerHTML = `<span>${mode === "files" ? "☐" : "📄"}</span><span class="n">${esc(f.name)}</span><span class="z">${human(f.size)}</span>`;
+      if (mode !== "folder") for (const f of files) {
+        const el = document.createElement("div"); el.className = "it" + (sel.has(f.path) ? " sel" : "");
+        el.innerHTML = `<span>${mode === "files" ? (sel.has(f.path) ? "☑" : "☐") : "📄"}</span><span class="n">${esc(f.name)}</span><span class="z">${fmtDate(f.mtime)}</span><span class="z">${human(f.size)}</span>`;
         el.onclick = () => {
           if (mode === "save") { $("#fsName").value = f.name; return; }
-          if (mode === "file") { closeModal(); resolve(f.path); return; }
+          if (mode === "file") { remember(f.path); closeModal(); resolve(f.path); return; }
           if (sel.has(f.path)) sel.delete(f.path); else sel.add(f.path);
           el.classList.toggle("sel", sel.has(f.path)); el.firstChild.textContent = sel.has(f.path) ? "☑" : "☐";
-          $("#fsSel").textContent = sel.size ? `已選 ${sel.size} 個` : "";
+          sizeTxt();
         };
         items.appendChild(el);
       }
+    }
+    function remember(p) {
+      if (!isFile) return;
+      const r = [p, ...recents().filter(x => x !== p)].slice(0, 6);
+      localStorage.setItem(recentKey, JSON.stringify(r));
+    }
+    function showRecents() {
+      const box = $("#fsRecent"); const r = recents().filter(p => !isFile || true);
+      box.innerHTML = r.length && isFile ? `<span class="hint">最近選過：</span>` + r.map(p =>
+        `<button class="chip" data-p="${esc(p)}">${esc(p.split("/").pop())}</button>`).join("") : "";
+      box.querySelectorAll("button.chip").forEach(b => b.onclick = () => {
+        if (mode === "file") { remember(b.dataset.p); closeModal(); resolve(b.dataset.p); }
+        else { if (sel.has(b.dataset.p)) sel.delete(b.dataset.p); else sel.add(b.dataset.p); sizeTxt(); }
+      });
+    }
+    async function load(path) {
+      let js;
+      try { js = await api("/api/fs?" + new URLSearchParams({path, kind: isFile ? kind : ""})); }
+      catch (e) { if (path) return load(""); return; }
+      cur = js.path; sel.clear(); localStorage.setItem("lastDir", cur); sizeTxt();
+      crumbs(cur);
+      $("#fsUp").disabled = !js.parent;
+      $("#fsUp").onclick = () => load(js.parent);
+      all = {dirs: js.dirs, files: js.files};
+      if ($("#fsAll")) $("#fsAll").onclick = () => { all.files.forEach(f => sel.add(f.path)); render(); sizeTxt(); };
+      showRecents(); render();
     }
     $("#fsOk").onclick = () => {
       if (mode === "folder") { closeModal(); resolve(cur); }
@@ -393,6 +445,14 @@ async function startUpload() {
   if (!file) return toast("請先選擇影片");
   const targets = [$("#uYt").checked && "yt", $("#uDrive").checked && "drive", $("#uBili").checked && "bili"].filter(Boolean);
   if (!targets.length) return toast("請至少勾選一個上傳位置");
+  const st = await api("/api/upload-status").catch(() => null);
+  if (st) {
+    const need = [];
+    if (targets.includes("yt") && !st.yt) need.push("YouTube");
+    if (targets.includes("drive") && !st.drive) need.push("雲端硬碟");
+    if (targets.includes("bili") && !st.bili) need.push("B 站");
+    if (need.length) return toast(`還沒登入 ${need.join("、")}，請先到下方「帳號登入」登入`);
+  }
   try {
     await api("/api/jobs", {type: "upload", file, targets, title: $("#uTitle").value.trim(), desc: $("#uDesc").value,
       tags: $("#uTags").value, privacy: $("#uPriv").value, playlist: $("#uPlaylist").value.trim(), language: $("#uLang").value,
