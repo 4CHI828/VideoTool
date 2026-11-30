@@ -113,13 +113,37 @@ def _has_py_sherpa():
     return importlib.util.find_spec("sherpa_onnx") is not None
 
 
+def _ensure_py_sherpa():
+    """確認 sherpa-onnx、numpy 可以用；映像檔裡沒有（只按了網頁的「立即更新」、沒重建映像檔）
+    就自動安裝到 /config/pylib，之後更新程式或重建映像檔都不會不見。回傳要加進 PYTHONPATH 的資料夾。"""
+    lib = Path(os.environ.get("VT_CONFIG", "/config")) / "pylib"
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(lib) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    test = [sys.executable, "-c", "import numpy, sherpa_onnx"]
+    if subprocess.run(test, env=env, capture_output=True).returncode == 0:
+        return lib
+    print("第一次使用語音辨識：正在安裝辨識套件（sherpa-onnx、numpy，約 50 MB，只需要一次）…", flush=True)
+    lib.mkdir(parents=True, exist_ok=True)
+    if subprocess.run([sys.executable, "-m", "pip", "--version"], capture_output=True).returncode != 0:
+        subprocess.run([sys.executable, "-m", "ensurepip", "--upgrade"], capture_output=True)
+    r = subprocess.run([sys.executable, "-m", "pip", "install", "--no-cache-dir", "--upgrade", "--target", str(lib),
+                        "sherpa-onnx", "numpy"], capture_output=True, text=True)
+    if r.returncode != 0 or subprocess.run(test, env=env, capture_output=True).returncode != 0:
+        tail = (r.stderr or r.stdout or "").strip().splitlines()[-3:]
+        raise WhisperError("安裝語音辨識套件失敗，請確認 NAS 可以連上網路。\n" + "\n".join(tail))
+    print("辨識套件安裝完成。", flush=True)
+    return lib
+
+
 def _nas_sherpa(exe):
     """NAS：沒有命令列程式，改用 sherpa_shim.py（Python 版 sherpa-onnx）。包一個同名的啟動檔。"""
     import shutil, stat
     d = Path(os.environ.get("VT_CONFIG", "/config")) / "sherpa"
     d.mkdir(parents=True, exist_ok=True)
     wrap = d / exe
-    body = f'#!/bin/sh\nexec "{sys.executable}" "{Path(__file__).parent / "sherpa_shim.py"}" "$@"\n'
+    lib = _ensure_py_sherpa()
+    body = (f'#!/bin/sh\nexport PYTHONPATH="{lib}${{PYTHONPATH:+:$PYTHONPATH}}"\n'
+            f'exec "{sys.executable}" "{Path(__file__).parent / "sherpa_shim.py"}" "$@"\n')
     if not wrap.is_file() or wrap.read_text("utf-8") != body:
         wrap.write_text(body, "utf-8")
         wrap.chmod(wrap.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
