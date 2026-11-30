@@ -90,6 +90,13 @@ class MainActivity : ComponentActivity() {
 
 private fun openFiles(ctx: Context, j: Job) {
     val f = j.files.firstOrNull() ?: return
+    if (f.uri.startsWith("http")) {
+        try {
+            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(f.uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Throwable) {
+        }
+        return
+    }
     try {
         ctx.startActivity(
             Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(f.uri), f.mime)
@@ -102,6 +109,12 @@ private fun openFiles(ctx: Context, j: Job) {
 
 private fun shareFiles(ctx: Context, j: Job) {
     if (j.files.isEmpty()) return
+    if (j.files.all { it.uri.startsWith("http") }) {
+        val t = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, j.files.joinToString("\n") { it.name })
+        ctx.startActivity(Intent.createChooser(t, "分享").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return
+    }
     val uris = ArrayList(j.files.map { Uri.parse(it.uri) })
     val i = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
     else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)

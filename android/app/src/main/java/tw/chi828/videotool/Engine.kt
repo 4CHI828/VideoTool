@@ -96,6 +96,7 @@ object Engine {
             put("SHERPA", "$nat/libsherpa_vad_asr.so")      // 語音辨識程式（建置時放進 APK）
             put("WHISPER", "$nat/libwhisper_cli.so")         // whisper.cpp（Breeze、Whisper 模型）
             put("VT_HOME", File(ctx.filesDir, "home").absolutePath)
+            put("APPDATA", File(ctx.filesDir, "home").absolutePath)     // 上傳帳號存在 home/VideoTool（和電腦版相同結構）
             put("VT_CANCEL", cancelFile?.absolutePath ?: "/nonexistent")
         }
         return pb.start()

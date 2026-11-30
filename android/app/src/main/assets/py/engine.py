@@ -681,6 +681,9 @@ def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "expand":
         expand(sys.argv[2])
         return
+    if len(sys.argv) >= 3 and sys.argv[1] == "account":
+        account(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "")
+        return
     job = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
     try:
         run_job(job)
@@ -688,8 +691,40 @@ def main():
     except KeyboardInterrupt:
         emit("cancelled")
     except Exception as e:
+        if job.get("tool") in ("upload", "glogin"):
+            emit("error", short="上傳失敗" if job["tool"] == "upload" else "登入失敗", detail=str(e)[:1500],
+                 raw=str(e).strip()[:500])
+            return
         short, detail = explain(str(e))
         emit("error", short=short, detail=detail, raw=str(e).strip()[:500])
+
+
+def account(action, arg):
+    """上傳帳號：status（狀態）、set_client 檔案（Google 憑證檔）、google_logout"""
+    import uploaders as up
+    try:
+        if action == "set_client":
+            up.set_google_client(arg)
+            emit("ok", v="已設定 Google 憑證檔")
+        elif action == "google_logout":
+            up.google_logout()
+            emit("ok", v="已登出 Google")
+        g = {"client": bool(up.google_client()), "yt": up.google_logged_in("yt"),
+             "drive": up.google_logged_in("drive"), "channel": ""}
+        if g["yt"] and action == "status":
+            try:
+                g["channel"] = up.google_account()[0] or ""
+            except Exception:
+                pass
+        b = ""
+        if up.bili_logged_in():
+            try:
+                b = up.bili_user() or "（登入已過期）"
+            except Exception:
+                b = "已登入"
+        emit("account", google=g, bili=b)
+    except Exception as e:
+        emit("error", short="設定失敗", detail=str(e), raw=str(e))
 
 
 if __name__ == "__main__":

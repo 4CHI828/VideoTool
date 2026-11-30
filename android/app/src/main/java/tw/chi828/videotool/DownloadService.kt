@@ -190,6 +190,23 @@ class DownloadService : Service() {
                             Jobs.update(id) { it.copy(logs = it.logs + "✘ 存檔失敗：${e.message}") }
                         }
                     }
+                    "link" -> {
+                        // 上傳完成的網址：清單上的「開啟」「分享」用這個網址
+                        val url = ev.optString("url")
+                        val saved = SavedFile(url, "${ev.optString("dest")}：$url", "text/uri-list")
+                        Jobs.update(id) { it.copy(files = it.files + saved) }
+                    }
+                    "open_url" -> {
+                        // Google 登入：用手機的瀏覽器打開登入頁
+                        val url = ev.optString("url")
+                        main.post {
+                            try {
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            } catch (e: Throwable) {
+                                Jobs.update(id) { it.copy(logs = it.logs + "✘ 打不開瀏覽器：${e.message}") }
+                            }
+                        }
+                    }
                     "done" -> done = true
                     "cancelled" -> cancelled = true
                     "error" -> {
@@ -304,7 +321,12 @@ class DownloadService : Service() {
                 Jobs.update(id) {
                     val used = "（用時 ${clock(System.currentTimeMillis() - it.startedAt)}）"
                     it.copy(state = JobState.DONE, pct = 1f, speed = "",
-                        status = if (it.files.isEmpty()) "完成（沒有新檔案）$used" else "✔ 完成 ${it.files.size} 個檔案$used")
+                        status = when {
+                            it.tool == "upload" -> "✔ 上傳完成$used"
+                            it.tool == "glogin" -> "✔ 登入完成"
+                            it.files.isEmpty() -> "完成（沒有新檔案）$used"
+                            else -> "✔ 完成 ${it.files.size} 個檔案$used"
+                        })
                 }
             }
             r.short.isNotEmpty() -> {

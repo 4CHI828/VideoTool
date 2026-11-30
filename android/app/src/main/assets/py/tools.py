@@ -1,6 +1,7 @@
 """手機版影片工具：壓縮、轉 MP3、剪輯、合併、直橫轉換、綠幕去背、剪掉靜音、批次片頭片尾。
 由 engine.py 呼叫，E 是 engine 模組（回報進度、取消、ffmpeg 路徑）。"""
 import json
+import os
 import re
 import subprocess
 import sys
@@ -394,6 +395,9 @@ def run(job, E):
             subs.ensure_vad(E)
         E.log("✔ 模型已下載")
         return
+    if job["tool"] == "glogin":                 # 在瀏覽器登入 Google（YouTube／雲端硬碟）
+        google_login(E, job.get("opts") or {})
+        return
     if not sources:
         raise RuntimeError("沒有選擇檔案。")
     opts = job.get("opts") or {}
@@ -404,6 +408,9 @@ def run(job, E):
     extra = {k: Path(v) for k, v in (job.get("extra") or {}).items()}
     if tool in ("transcribe", "burn", "translate", "summary"):
         run_subs(E, tool, sources[0], out_dir, name, opts, extra)
+        return
+    if tool == "upload":
+        upload(E, sources[0], names[0], opts, extra)
         return
     if tool == "brand":
         brand(E, sources, out_dir, names, opts, extra)
@@ -418,3 +425,93 @@ def run(job, E):
             raise RuntimeError(f"不認識的工具：{tool}")
         out = fn(E, sources[0], out_dir, name, opts)
     E.emit("file", path=str(out), kind="audio" if out.suffix == ".mp3" else "video")
+
+
+# ─────────── 上傳（YouTube、Google 雲端硬碟、B 站；和電腦版同一套程式） ───────────
+PHONE_LOGIN = [("請重新掃碼登入", "請在選單「登入網站」重新登入 Bilibili"), ("掃碼登入", "在選單「登入網站」登入 Bilibili"),
+               ("還沒登入 B 站", "還沒登入 B 站：請在選單「登入網站」登入 Bilibili")]
+
+
+def _phone(msg):
+    for a, b in PHONE_LOGIN:
+        msg = msg.replace(a, b)
+    return msg
+
+
+def google_login(E, opts):
+    import uploaders as up
+    part = opts.get("part") if opts.get("part") in up.GOOGLE_SCOPES else "yt"
+    E.emit("title", v=f"登入 Google（{up.GOOGLE_NAMES[part]}）")
+    if not up.google_client():
+        raise RuntimeError("還沒選擇 Google 憑證檔：到「上傳帳號」按「選擇憑證檔」。")
+    E.status("請在瀏覽器完成登入…")
+    E.log("瀏覽器會打開 Google 登入；看到「Google 尚未驗證這個應用程式」時按「進階」→「前往」，勾選全部權限後按「繼續」。")
+    try:
+        missing = up.google_login(lambda u: E.emit("open_url", url=u), part, cancel=E.cancelled)
+    except up.Cancelled:
+        raise KeyboardInterrupt
+    if missing:
+        E.log("⚠ 沒有勾選全部權限：" + "、".join(missing) + "。請再登入一次並勾選全部。")
+    else:
+        E.log(f"✔ 已登入 Google（{up.GOOGLE_NAMES[part]}）")
+
+
+def upload(E, src, name, opts, extra):
+    import uploaders as up
+    stem = Path(name).stem
+    # 引擎拿到的是暫存的複本（0.mp4），改回原本的檔名，雲端硬碟和 B 站才會顯示正確名稱
+    real = src.with_name(E.sc._safe(Path(name).name)[:120] or src.name)
+    if real != src:
+        os.replace(src, real)
+        src = real
+    chap = ""
+    if extra.get("desc") and extra["desc"].is_file():
+        chap = extra["desc"].read_text("utf-8", "replace").strip()
+
+    def fill(t):
+        return (t or "").replace("{章節}", chap).replace("{檔名}", stem).strip()
+    title = fill(opts.get("title") or "{檔名}") or stem
+    desc = fill(opts.get("desc") if opts.get("desc") is not None else "{章節}")
+    tags = [t.strip() for t in re.split(r"[,，、]", opts.get("tags") or "") if t.strip()]
+    dests = [d for d in (opts.get("dests") or ["yt"]) if d in ("yt", "drive", "bili")]
+    names = {"yt": "YouTube", "drive": "雲端硬碟", "bili": "B 站"}
+    E.emit("title", v=f"上傳 {title}")
+    fails = []
+    for i, d in enumerate(dests):
+        if E.cancelled():
+            raise KeyboardInterrupt
+        E.status(f"上傳到 {names[d]}…")
+        E.log(f"⬆ {names[d]}：{src.name}")
+        last = [0.0]
+
+        def prog(sent, total, spd, i=i):
+            if time.time() - last[0] < 0.5 and sent < total:
+                return
+            last[0] = time.time()
+            left = (total - sent) / spd if spd else 0
+            E.emit("progress", pct=(i + sent / max(1, total)) / len(dests),
+                   speed=f"{E.sc.vt.human_size(spd)}/s" + (f" 剩 {int(left // 60)}:{int(left % 60):02d}" if left else ""))
+        try:
+            if d == "yt":
+                link = up.youtube_upload(str(src), title, desc, tags, opts.get("cat") or "22",
+                                         opts.get("priv") or "unlisted", subtitle=extra.get("sub"),
+                                         thumbnail=extra.get("thumb"), progress=prog, cancel=E.cancelled, log=E.log,
+                                         playlist=opts.get("playlist") or "", language=opts.get("lang") or "zh-TW")
+            elif d == "drive":
+                link = up.drive_upload(str(src), opts.get("folder") or "VideoTool", bool(opts.get("share")),
+                                       progress=prog, cancel=E.cancelled, log=E.log)
+            else:
+                link = up.bili_upload(str(src), title, desc, tags, int(opts.get("tid") or 21),
+                                      2 if opts.get("copy") == "2" else 1, opts.get("src") or "",
+                                      cover=extra.get("thumb"), ffmpeg=E.FFMPEG, ffprobe=E.FFPROBE, tmp=src.parent,
+                                      progress=prog, cancel=E.cancelled, log=E.log)
+            E.emit("link", dest=names[d], url=link)
+            E.log(f"  ✔ {names[d]} 完成：{link}")
+        except up.Cancelled:
+            raise KeyboardInterrupt
+        except Exception as e:
+            msg = _phone(str(e))
+            E.log(f"  ✘ {names[d]}：{msg}")
+            fails.append(f"{names[d]}：{msg}")
+    if fails:
+        raise RuntimeError("上傳失敗　" + "；".join(fails))
