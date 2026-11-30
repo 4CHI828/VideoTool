@@ -122,7 +122,9 @@ _dirty = [False]
 
 
 def summary(j):
-    return {k: v for k, v in j.items() if k not in ("logs", "spec")}
+    d = {k: v for k, v in j.items() if k not in ("logs", "spec") and not k.startswith("_")}
+    d["now"] = time.time()          # 網頁用來算「已用時間」（NAS 和電腦的時鐘可能不一樣）
+    return d
 
 
 def broadcast(ev, data):

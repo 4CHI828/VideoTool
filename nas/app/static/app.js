@@ -265,14 +265,19 @@ function renderJob(j) {
   }
   document.getElementById("noJobs")?.remove();
   el.className = "job " + j.state;
-  const pct = j.state === "run" ? `　${Math.round(j.pct)}%` : "";
-  const extra = [j.speed, j.eta ? "剩 " + j.eta : ""].filter(Boolean).join("　");
+  // 進度分色：百分比藍、速度綠、已用橘、剩餘紫
+  let speed = j.speed || "", left = j.eta || "";
+  if (speed.includes("剩")) { left = left || speed.split("剩")[1].trim(); speed = speed.split("剩")[0].trim(); }
+  if (speed === "轉檔中") speed = "";
+  if (j.now) j._skew = j.now - Date.now() / 1000;
+  const run = j.state === "run";
+  const prog = run ? `${j.pct > 0 ? `<b class="c-pct">${Math.round(j.pct)}%</b>` : ""}${speed ? `<span class="c-speed">速度 ${esc(speed)}</span>` : ""}<span class="c-used" data-used="${j.id}">${esc(usedText(j))}</span>${left ? `<span class="c-left">剩餘 ${esc(left)}</span>` : ""}` : "";
   const outs = (j.outputs || []).slice(0, 6).map(p => /\.\w{2,5}$/.test(base(p))
     ? `<a href="/api/file?${new URLSearchParams({path: p, dl: 1})}" title="${esc(p)}">⬇ ${esc(base(p))}</a>`
     : `<span class="hint" title="${esc(p)}">📁 ${esc(base(p))}</span>`).join("");
   el.innerHTML = `<div class="t">${esc(j.title)}</div>
     ${j.state === "run" ? `<div class="prog"><i style="width:${Math.max(2, j.pct)}%"></i></div>` : ""}
-    <div class="s">${esc(j.status)}${pct}${extra ? "　" + esc(extra) : ""}</div>
+    <div class="s"><span>${esc(j.status)}</span>${prog}</div>
     ${j.state === "fail" && j.detail ? `<div class="hint">${esc(j.detail)}</div>` : ""}
     <div class="acts">${["wait", "run"].includes(j.state) ? `<button data-a="cancel">取消</button>` : `<button data-a="retry">重試</button><button data-a="remove">移除</button>`}
     <button data-a="log">紀錄</button>${outs}</div>`;
@@ -284,6 +289,16 @@ function renderJob(j) {
   const n = [...JOBS.values()];
   $("#jobsCount").textContent = `執行中 ${n.filter(x => x.state === "run").length}、等待 ${n.filter(x => x.state === "wait").length}、共 ${n.length} 個`;
 }
+function clockText(sec) {
+  sec = Math.max(0, Math.floor(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60, p = n => String(n).padStart(2, "0");
+  return h ? `${h}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`;
+}
+function usedText(j) { return j.started ? "已用 " + clockText(Date.now() / 1000 + (j._skew || 0) - j.started) : ""; }
+setInterval(() => {                  // 已用時間每秒走
+  document.querySelectorAll("[data-used]").forEach(el => { const j = JOBS.get(+el.dataset.used); if (j) el.textContent = usedText(j); });
+}, 1000);
+
 async function showLog(id) {
   const js = await api(`/api/jobs/${id}`);
   const j = js.job;

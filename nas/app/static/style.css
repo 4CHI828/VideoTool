@@ -67,3 +67,6 @@ pre.log{background:#151a23;color:#d6deeb;padding:10px;border-radius:6px;white-sp
 video#sPreview{max-width:100%;max-height:340px;margin:6px 0;border-radius:6px;background:#000}
 .help li{margin:6px 0;line-height:1.6}
 @media (max-width:640px){.ttl span{display:none}nav button{padding:8px 9px;font-size:14px}main,#jobsPanel{padding-left:10px;padding-right:10px}}
+.job .s>*{margin-right:12px}
+.c-pct{color:#1e88e5}.c-speed{color:#2e9e4f}.c-used{color:#ef6c00}.c-left{color:#9c27b0}
+@media (prefers-color-scheme:dark){.c-pct{color:#64b5f6}.c-speed{color:#66bb6a}.c-used{color:#ffa726}.c-left{color:#ce93d8}}
