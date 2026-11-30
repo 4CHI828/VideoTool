@@ -100,6 +100,8 @@ def find_cli(gpu=False):
 def find_sherpa():
     exe = "sherpa-onnx-vad-with-offline-asr" + (".exe" if os.name == "nt" else "")
     env = os.environ.get("VIDEOTOOL_SHERPA")
+    if os.environ.get("VT_PLATFORM") == "nas" and not env:
+        return _nas_sherpa(exe)          # NAS：一律用 Python 版（會先確認套件已安裝、更新啟動檔）
     for c in ([Path(env)] if env else []) + [vt._app_dir() / "sherpa" / exe]:
         if c.is_file():
             return c
