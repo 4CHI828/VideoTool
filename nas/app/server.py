@@ -330,13 +330,20 @@ def run_job(j):
         j["state"], j["pct"] = "done", 100
         used = fmt_eta(j["ended"] - j["started"]) or "0:01"
         n = len(j["outputs"])
-        total_bytes = 0
+        total_bytes, nfiles = 0, 0
         for o in j["outputs"]:
             try:
                 if os.path.isfile(o):
                     total_bytes += os.path.getsize(o)
+                    nfiles += 1
+                elif os.path.isdir(o):            # 分割等工作輸出的是資料夾：算裡面這次新增的檔案
+                    for f in Path(o).iterdir():
+                        if f.is_file() and f.stat().st_mtime >= j["started"] - 1:
+                            total_bytes += f.stat().st_size
+                            nfiles += 1
             except OSError:
                 pass
+        n = nfiles or n
         dur = max(j["ended"] - j["started"], 0.001)
         avg = f"，平均磁碟速度 {human_speed(total_bytes / dur)}" if total_bytes else ""
         j["status"] = (f"✔ 完成 {n} 個檔案" if n else "✔ 完成") + f"（用時 {used}{avg}）"
@@ -881,6 +888,8 @@ class H(BaseHTTPRequestHandler):
         s = settings()
         ck = CONF / "cookies.txt"
         return {"password": bool(s.get("pw_hash")), "max_downloads": s.get("max_downloads", 3),
+                "watch_dir": s.get("watch_dir", ""), "watch_action": s.get("watch_action", ""),
+                "watch_min": s.get("watch_min", 30),
                 "cookies": ck.is_file(), "cookies_sites": sorted({l.split("\t")[0].lstrip(".").split(".")[-2]
                                                                   for l in ck.read_text("utf-8", "replace").splitlines()
                                                                   if l.count("\t") >= 6 and not l.startswith("#")
@@ -912,7 +921,7 @@ class H(BaseHTTPRequestHandler):
                 dirs.append({"name": c.name, "path": str(c)})
             elif exts is None or c.suffix.lower() in exts:
                 files.append({"name": c.name, "path": str(c), "size": st.st_size, "mtime": st.st_mtime})
-        return self.ok({"path": str(p), "parent": str(p.parent) if p != DATA else "", "dirs": dirs, "files": files})
+        return self.ok({"path": str(p), "root": str(DATA), "parent": str(p.parent) if p != DATA else "", "dirs": dirs, "files": files})
 
     def send_file(self, p, download=False):
         if not p.is_file():

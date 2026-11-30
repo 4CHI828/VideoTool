@@ -67,8 +67,9 @@ function browse({mode = "file", kind = "", title = "選擇檔案", start = "", n
     $("#fsQ").oninput = () => render();
     const isFile = mode.startsWith("file");
     const sizeTxt = () => { $("#fsSel").textContent = sel.size ? `已選 ${sel.size} 個` : ""; };
+    let ROOT = "/data";
     function crumbs(path) {
-      const root = "/data";
+      const root = ROOT;
       const rel = path.startsWith(root) ? path.slice(root.length) : path;
       const parts = rel.split("/").filter(Boolean);
       let acc = root, html = `<a data-p="${esc(root)}">NAS 分享資料夾</a>`;
@@ -125,6 +126,7 @@ function browse({mode = "file", kind = "", title = "選擇檔案", start = "", n
       try { js = await api("/api/fs?" + new URLSearchParams({path, kind: isFile ? kind : ""})); }
       catch (e) { if (path) return load(""); return; }
       cur = js.path; sel.clear(); localStorage.setItem("lastDir", cur); sizeTxt();
+      if (js.root) ROOT = js.root;
       crumbs(cur);
       $("#fsUp").disabled = !js.parent;
       $("#fsUp").onclick = () => load(js.parent);
@@ -490,7 +492,7 @@ async function loadUploadAccounts() {
       }, 4000);
     } catch (e) { toast(e.message); }
   });
-  loadPlaylists(false);
+  if (s.yt) loadPlaylists(false);
   box.querySelectorAll("button[data-out]").forEach(b => b.onclick = async () => {
     await api("/api/google/logout", {part: b.dataset.out}); loadUploadAccounts();
   });

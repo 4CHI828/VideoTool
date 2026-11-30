@@ -1061,6 +1061,9 @@ def op_subtitle_burn(p):
             t = secs(p, "preview_time", 0.0)
             hit = next((c for c in cues if c[0] <= t <= c[1]), None) or cues[0]
             t = t if hit[0] <= t <= hit[1] else (hit[0] + hit[1]) / 2
+            dur = info.get("duration") or 0
+            if dur and t > dur - 0.2:                 # 影片比預覽時間短：改抓結尾前一點的畫面
+                t = max(0.0, dur - 0.5)
             out = out_path(p, src, "字幕預覽", ".png")
             # -copyts：跳到指定時間但保留原本的時間碼，字幕的出現時間才會對
             vt.run(base_cmd() + ["-ss", f"{t:.3f}", "-copyts", "-i", src] + script_arg("vf", graph, work) +
