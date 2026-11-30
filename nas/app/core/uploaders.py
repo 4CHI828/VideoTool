@@ -30,7 +30,10 @@ class NeedLogin(Exception):
 
 
 def conf_dir():
-    d = Path(os.environ.get("APPDATA", Path.home() / ".config")) / "VideoTool"
+    if os.environ.get("VT_CONFIG"):                      # NAS：登入資料放在 /config，重建映像檔不會遺失
+        d = Path(os.environ["VT_CONFIG"])
+    else:
+        d = Path(os.environ.get("APPDATA", Path.home() / ".config")) / "VideoTool"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

@@ -469,6 +469,7 @@ async function loadJobs() {
 async function openSettings() {
   const s = (await api("/api/info")).settings;
   const yt = await api("/api/ytdlp").catch(() => ({version: "?"}));
+  const gc = await api("/api/upload-status").then(x => ({ok: x.google_client})).catch(() => ({ok: false}));
   openModal("設定", `<div class="grid" style="grid-template-columns:1fr">
     <label>登入密碼（目前${s.password ? "已設定" : "沒有設定，任何人都能使用"}）
       <span class="pathpick"><input id="stPw" type="password" placeholder="輸入新密碼；留空按儲存＝取消密碼"><button id="stPwBtn">儲存</button></span></label>
@@ -480,6 +481,9 @@ async function openSettings() {
     <label>cookies.txt（需要登入的影片用）：${s.cookies ? "已上傳（" + esc(s.cookies_sites.join("、")) + "）" : "還沒上傳"}
       <span class="pathpick"><input type="file" id="stCk" accept=".txt"><button id="stCkDel">刪除</button></span>
       <span class="fhint">在電腦瀏覽器登入網站後，用擴充功能（例如 Get cookies.txt LOCALLY）匯出 cookies.txt，再選擇上傳。</span></label>
+    <label>Google 憑證檔（上傳 YouTube、雲端硬碟用）：${gc.ok ? "已設定" : "還沒設定"}
+      <span class="pathpick"><input type="file" id="stGc" accept=".json"><button id="stGcDel">刪除</button></span>
+      <span class="fhint">到 Google Cloud Console →「API 和服務」→「憑證」，建立「電腦版應用程式」類型的 OAuth 用戶端，下載 JSON 後在這裡上傳。（需同時啟用 YouTube Data API v3 和 Google Drive API）</span></label>
     <label>下載引擎（yt-dlp）：${esc(yt.version)}　<span class="fhint">每天自動更新</span><span><button id="stYt">立即更新下載引擎</button></span></label>
     <label>程式版本：${esc(INFO.version)}<span><button id="stUp">檢查程式更新</button></span></label></div>`);
   $("#stPwBtn").onclick = async () => { await api("/api/settings", {password: $("#stPw").value}); toast($("#stPw").value ? "已設定密碼" : "已取消密碼"); closeModal(); };
@@ -488,6 +492,11 @@ async function openSettings() {
   $("#stWBtn").onclick = async () => { await api("/api/settings", {watch_dir: $("#stWd").value.trim(), watch_action: $("#stWa").value, watch_min: +$("#stWm").value}); toast("已儲存錄影設定"); };
   $("#stCk").onchange = async e => { const t = await e.target.files[0].text(); await api("/api/cookies", {text: t}); toast("已上傳 cookies.txt"); openSettings(); };
   $("#stCkDel").onclick = async () => { await api("/api/cookies", {text: ""}); toast("已刪除"); openSettings(); };
+  $("#stGc").onchange = async e => {
+    try { await api("/api/google/client", {text: await e.target.files[0].text()}); toast("已設定 Google 憑證"); openSettings(); }
+    catch (err) { toast(err.message); }
+  };
+  $("#stGcDel").onclick = async () => { await api("/api/google/client", {text: ""}); toast("已刪除"); openSettings(); };
   $("#stYt").onclick = async e => { e.target.disabled = true; e.target.textContent = "更新中…"; const r = await api("/api/ytdlp-update", {}).catch(() => null); if (r) toast("下載引擎：" + r.version); openSettings(); };
   $("#stUp").onclick = () => checkUpdate(true);
 }

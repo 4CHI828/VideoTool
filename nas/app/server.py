@@ -818,6 +818,22 @@ class H(BaseHTTPRequestHandler):
                     kw["watch_min"] = max(1, min(600, int(b["watch_min"] or 30)))
                 save_settings(**kw)
                 return self.ok({"settings": self.public_settings()})
+            if path == "/api/google/client":
+                import uploaders as up
+                txt = b.get("text", "")
+                target = CONF / "tmp" / "google_client_upload.json"
+                if not txt:
+                    (up.conf_dir() / up._G_CLIENT).unlink(missing_ok=True)
+                    return self.ok({})
+                try:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(txt, "utf-8")
+                    up.set_google_client(target)
+                except Exception as e:
+                    return self.fail("憑證檔不對：" + str(e), 400)
+                finally:
+                    target.unlink(missing_ok=True)
+                return self.ok({})
             if path == "/api/cookies":
                 txt = b.get("text", "")
                 if txt and "\t" not in txt:
