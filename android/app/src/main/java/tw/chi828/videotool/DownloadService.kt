@@ -314,6 +314,12 @@ class DownloadService : Service() {
         }
         dir.deleteRecursively()
         cancel.delete()
+        if (job.tool.isEmpty() && !r.cancelled) {
+            // 下載紀錄（App 關掉也會保留）
+            val now = Jobs.get(id) ?: job
+            History.add(this, HistEntry(System.currentTimeMillis(), now.title, job.url, job.fmt, r.done,
+                if (r.done) "" else r.short.ifEmpty { "引擎異常結束" }, now.files))
+        }
         when {
             r.cancelled -> Jobs.update(id) { it.copy(state = JobState.CANCEL, status = "已取消", speed = "") }
             r.done -> {

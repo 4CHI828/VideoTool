@@ -140,6 +140,7 @@ fun MainScreen() {
     var showLogin by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showSubs by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
     var showTheme by remember { mutableStateOf(false) }
     var showLang by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { Subs.checkDue(ctx.applicationContext) }      // 有沒有訂閱的新影片
@@ -165,6 +166,7 @@ fun MainScreen() {
                     DropdownMenuItem(text = { Text("登入網站") }, onClick = { menu = false; showLogin = true })
                     DropdownMenuItem(text = { Text("更新下載引擎") }, onClick = { menu = false; Actions.update(ctx) })
                     DropdownMenuItem(text = { Text("清除已完成") }, onClick = { menu = false; Jobs.clearFinished() })
+                    DropdownMenuItem(text = { Text("下載紀錄") }, onClick = { menu = false; showHistory = true })
                     DropdownMenuItem(text = { Text("訂閱頻道") }, onClick = { menu = false; showSubs = true })
                     DropdownMenuItem(text = { Text("深色模式") }, onClick = { menu = false; showTheme = true })
                     DropdownMenuItem(text = { Text("語言 Language") }, onClick = { menu = false; showLang = true })
@@ -299,6 +301,7 @@ fun MainScreen() {
     }
 
     if (showSubs) SubscriptionDialog(ctx) { showSubs = false }
+    if (showHistory) HistoryDialog { showHistory = false }
     if (showTheme) {
         PickDialog("深色模式", listOf("system" to "跟隨手機", "light" to "淺色", "dark" to "深色"), UiPrefs.theme,
             onPick = { UiPrefs.setTheme(ctx, it); showTheme = false }, onClose = { showTheme = false })

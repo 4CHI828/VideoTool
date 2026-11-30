@@ -38,18 +38,29 @@ object Actions {
             return
         }
         var added = 0
+        var before: HistEntry? = null
+        var beforeCount = 0
         for (u in urls) {
             val vid = Urls.videoInPlaylist(u)
             when {
                 Urls.isChannel(u) -> asks.add(Ask.Channel(u))
                 Urls.isPurePlaylist(u) -> expand(ctx, u)
                 vid != null -> asks.add(Ask.Playlist(u, vid))
-                addJob(ctx, u) -> added++
+                addJob(ctx, u) -> {
+                    added++
+                    History.downloaded(ctx, u)?.let { before = it; beforeCount++ }
+                }
             }
         }
         if (added > 0) {
             DownloadService.kick(ctx)
-            toast(ctx, if (added == 1) "已加入下載" else "已加入 $added 個下載")
+            val seen = before
+            val note = when {
+                seen == null -> ""
+                added == 1 -> "（之前在 ${java.text.SimpleDateFormat("MM/dd", java.util.Locale.getDefault()).format(java.util.Date(seen.time))} 下載過）"
+                else -> "（其中 $beforeCount 個之前下載過）"
+            }
+            toast(ctx, (if (added == 1) "已加入下載" else "已加入 $added 個下載") + note)
         }
     }
 
