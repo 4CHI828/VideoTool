@@ -484,7 +484,8 @@ def add_jobs(body):
             raise ValueError("請至少選一個上傳位置")
         sp = {"path": src, "targets": targets, "title": body.get("title") or "", "desc": body.get("desc") or "",
               "tags": body.get("tags") or "", "privacy": body.get("privacy") or "unlisted",
-              "playlist": body.get("playlist") or "", "tid": body.get("tid") or 21, "folder": body.get("folder") or "VideoTool"}
+              "playlist": body.get("playlist") or "", "tid": body.get("tid") or 21, "folder": body.get("folder") or "VideoTool",
+              "language": body.get("language", "zh-TW")}
         return [new_job("upload", f"上傳 {Path(src).name} → {'、'.join({'yt': 'YouTube', 'drive': '雲端硬碟', 'bili': 'B 站'}[x] for x in targets)}", sp)["id"]]
     if t == "split":
         src = str(safe(body["file"]))

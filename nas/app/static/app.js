@@ -395,7 +395,7 @@ async function startUpload() {
   if (!targets.length) return toast("請至少勾選一個上傳位置");
   try {
     await api("/api/jobs", {type: "upload", file, targets, title: $("#uTitle").value.trim(), desc: $("#uDesc").value,
-      tags: $("#uTags").value, privacy: $("#uPriv").value, playlist: $("#uPlaylist").value.trim(),
+      tags: $("#uTags").value, privacy: $("#uPriv").value, playlist: $("#uPlaylist").value.trim(), language: $("#uLang").value,
       folder: $("#uFolder").value.trim(), tid: +$("#uTid").value});
     toast("已加入工作：上傳"); jobsIntoView();
   } catch (e) { toast(e.message); }

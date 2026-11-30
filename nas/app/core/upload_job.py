@@ -34,7 +34,8 @@ def main():
             if tg == "yt":
                 print("【YouTube】上傳中…", flush=True)
                 r = U.youtube_upload(path, title, desc, tags, privacy=spec.get("privacy", "unlisted"),
-                                     playlist=spec.get("playlist", ""), progress=prog, log=print)
+                                     playlist=spec.get("playlist", ""), language=spec.get("language", "zh-TW"),
+                                     progress=prog, log=print)
                 print(f"✔ YouTube 上傳完成：{r}", flush=True)
             elif tg == "drive":
                 print("【雲端硬碟】上傳中…", flush=True)
