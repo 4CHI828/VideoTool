@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-30 20:25",
+  "version": "2026-11-30 20:35",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "1cd9aea266e039022ac99668a6b50077bf8805c4793d652cec4368c88ffa8e86",
-  "size": 13219638,
-  "notes": "下載顯示已用時間與進度；解析度選單移到說明前面"
+  "sha256": "67d7161eda39c7e91a511d02ee7988e4565108a54f7be7ec6cd2836402102d9d",
+  "size": 13219903,
+  "notes": "下載過程顯示在執行訊息"
 }
