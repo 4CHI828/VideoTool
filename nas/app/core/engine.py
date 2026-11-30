@@ -123,6 +123,7 @@ def ytdlp_once(job, fmt, k, n, info_json=None, audio_m4a=False, no_imp=False):
     cmd = ytdlp_cmd() + [
         "--no-playlist", "--newline", "--no-colors", "--encoding", "utf-8",
         "--retries", "5", "--fragment-retries", "5", "--no-simulate", "--no-mtime",
+        "--no-quiet", "--progress",      # --print 會自動變成安靜模式，沒有進度：打開
         "--print", "before_dl:@@TITLE %(title)s", "--print", "before_dl:@@DUR %(duration)s",
         "--print", "after_move:@@FILE %(filepath)s",
         "--ffmpeg-location", FFMPEG, "--trim-filenames", "120",
