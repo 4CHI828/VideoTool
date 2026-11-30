@@ -397,6 +397,11 @@ fun MainScreen() {
     }
 }
 
+private val PCT_COLOR = Color(0xFF1E88E5)      // 百分比：藍
+private val SPEED_COLOR = Color(0xFF2E9E4F)    // 速度：綠
+private val USED_COLOR = Color(0xFFEF6C00)     // 已用時間：橘
+private val LEFT_COLOR = Color(0xFF9C27B0)     // 剩餘時間：紫
+
 @Composable
 fun JobCard(
     j: Job, onCancel: () -> Unit, onRetry: () -> Unit, onRemove: () -> Unit,
@@ -429,17 +434,31 @@ fun JobCard(
                 Spacer(Modifier.height(4.dp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val pct = if (j.state == JobState.RUN && j.pct > 0f) "  ${(j.pct * 100).toInt()}%" else ""
-                val speed = if (UiPrefs.english) j.speed.replace("剩", "left") else j.speed
-                Text(tr(j.status) + pct + if (speed.isNotEmpty()) "  ${tr(speed)}" else "",
-                    color = color, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f),
+                val pct = if (j.state == JobState.RUN && j.pct > 0f) "${(j.pct * 100).toInt()}%" else ""
+                // 速度和剩餘時間分開上色：百分比藍、速度綠、剩餘紫（已用時間在下一行，橘色）
+                val sp = j.speed.substringBefore("剩").trim()
+                val left = if ("剩" in j.speed) j.speed.substringAfter("剩").trim() else ""
+                val en = UiPrefs.english
+                androidx.compose.material3.Text(
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        withStyle(androidx.compose.ui.text.SpanStyle(color = color)) { append(tr(j.status)) }
+                        if (pct.isNotEmpty()) withStyle(androidx.compose.ui.text.SpanStyle(color = PCT_COLOR,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)) { append("  $pct") }
+                        if (sp.isNotEmpty()) withStyle(androidx.compose.ui.text.SpanStyle(color = SPEED_COLOR)) {
+                            append(if (en) "  ${tr(sp)}" else "  速度 ${tr(sp)}")
+                        }
+                        if (left.isNotEmpty()) withStyle(androidx.compose.ui.text.SpanStyle(color = LEFT_COLOR)) {
+                            append(if (en) "  $left left" else "  剩餘 $left")
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f),
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(TOOL_NAMES[j.tool] ?: when (j.fmt) { "mp3" -> "MP3"; "both" -> "MP3+MP4"; else -> "MP4" },
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (j.state == JobState.RUN && j.startedAt > 0) {
                 Text("已用 ${clock(now - j.startedAt)}", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = USED_COLOR)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 when (j.state) {
