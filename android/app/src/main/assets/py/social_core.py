@@ -1550,7 +1550,7 @@ def firefox_profile():
 def run(cmd, **kw):
     cmd = [str(c) for c in cmd]
     if cmd and cmd[0] == str(ytdlp_path()):
-        cmd = [_sys.executable] + cmd + ["--js-runtimes", "quickjs:" + os.environ.get("QJS", ""),
+        cmd = [_sys.executable] + cmd + ["--js-runtimes", os.environ.get("JS_RUNTIMES") or "quickjs:" + os.environ.get("QJS", ""),
                                          "--remote-components", "ejs:github"]
     return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                           stdin=subprocess.DEVNULL, env=YT_ENV, **kw)

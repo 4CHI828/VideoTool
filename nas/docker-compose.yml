@@ -1,0 +1,17 @@
+# 群暉 Container Manager →「專案」→「新增」→ 貼上這個內容
+# 冒號左邊是 NAS 上的資料夾（要先在 File Station 建好），右邊不用改
+services:
+  videotool:
+    image: ghcr.io/4chi828/videotool-web:latest
+    container_name: videotool
+    ports:
+      - "8828:8828"                              # 用 http://NAS的IP:8828 打開
+    volumes:
+      - /volume1/docker/videotool:/config        # 設定、工作紀錄、語音模型
+      - /volume1/recordings:/data/recordings     # bililive-go 的錄影資料夾
+      # - /volume1/video:/data/video             # 其他要給影片工具用的資料夾，照這樣加
+    devices:
+      - /dev/dri:/dev/dri                        # Intel 顯示晶片（硬體轉檔）
+    environment:
+      - TZ=Asia/Taipei
+    restart: unless-stopped

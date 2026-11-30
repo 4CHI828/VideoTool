@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>奇奇828 影片工具（NAS）</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="logo">奇</div>
+  <div class="ttl"><b>奇奇828 影片工具</b><span>NAS 網頁版　合併・分割・壓縮・字幕・下載・更多功能</span></div>
+  <div class="hdr-right">
+    <span id="ver"></span>
+    <button class="ghost" id="btnSettings" title="設定">⚙ 設定</button>
+  </div>
+</header>
+<div id="updateBar" class="bar hidden"></div>
+
+<nav id="tabs">
+  <button data-tab="merge">合併影片</button>
+  <button data-tab="split">分割影片</button>
+  <button data-tab="compress">壓縮</button>
+  <button data-tab="subs">字幕</button>
+  <button data-tab="download">下載</button>
+  <button data-tab="upload">上傳</button>
+  <button data-tab="tools">更多功能</button>
+  <button data-tab="help">使用說明</button>
+</nav>
+
+<main>
+  <section id="tab-merge" class="tab">
+    <div class="row"><h3>要合併的影片（由上到下依序）</h3>
+      <button class="accent" onclick="pickMerge()">＋ 加入影片…</button>
+      <button onclick="mergeFiles=[];renderMerge()">清空</button></div>
+    <ol id="mergeList" class="filelist"></ol>
+    <div class="grid">
+      <label>方式<select id="mMode">
+        <option value="auto">自動（能不重新編碼就不重新編碼）</option>
+        <option value="fast">快速（不重新編碼，格式要相同）</option>
+        <option value="reencode">重新編碼（格式不同也可以）</option>
+        <option value="ignore-errors">無視錯誤（略過讀不到的檔案）</option></select></label>
+      <label>轉場<select id="mTrans"><option value="">不使用</option></select></label>
+      <label>轉場秒數<input id="mTdur" type="number" value="1" min="0.2" max="5" step="0.1"></label>
+      <label>輸出檔案<span class="pathpick"><input id="mOut" placeholder="留空＝自動命名，存在第一個影片旁邊"><button onclick="pickSave('mOut','mergeOut')">…</button></span></label>
+    </div>
+    <div class="row"><button class="accent big" onclick="startMerge()">▶ 開始合併</button></div>
+  </section>
+
+  <section id="tab-split" class="tab">
+    <div class="grid">
+      <label>要分割的影片<span class="pathpick"><input id="sFile" readonly placeholder="按右邊選擇影片"><button onclick="pickInto('sFile','video')">選擇…</button></span></label>
+      <label>分割方式<select id="sHow" onchange="splitHint()">
+        <option value="every">每隔多久切一段</option>
+        <option value="parts">平均切成幾段</option>
+        <option value="at">在指定時間點切開</option>
+        <option value="clip">只擷取指定片段</option>
+        <option value="delete">刪除指定片段（其餘接成一個檔）</option>
+        <option value="lengths">依序指定每段長度</option></select></label>
+      <label><span id="sValLabel">時間</span><input id="sVal" placeholder=""></label>
+      <label class="chk"><input type="checkbox" id="sMerge"> 擷取的片段接成一個檔案</label>
+      <label class="chk"><input type="checkbox" id="sAcc"> 精準切割（重新編碼，較慢）</label>
+      <label>輸出資料夾<span class="pathpick"><input id="sOut" placeholder="留空＝在影片旁建立「檔名_分割」資料夾"><button onclick="pickFolder('sOut')">…</button></span></label>
+    </div>
+    <p class="hint" id="sHint"></p>
+    <video id="sPreview" controls class="hidden"></video>
+    <div class="row"><button class="accent big" onclick="startSplit()">▶ 開始分割</button></div>
+  </section>
+
+  <section id="tab-compress" class="tab"><div id="compressForm"></div></section>
+  <section id="tab-subs" class="tab"><div class="oplist" id="subsList"></div><div id="subsForm"></div></section>
+
+  <section id="tab-download" class="tab">
+    <label class="full">影片網址（可以一次貼很多個，一行一個）<textarea id="dUrls" rows="4" placeholder="https://www.youtube.com/watch?v=…"></textarea></label>
+    <div class="grid">
+      <label>格式<select id="dFmt"><option value="mp4">MP4 影片</option><option value="mp3">MP3 音樂</option><option value="both">MP3＋MP4</option></select></label>
+      <label>畫質<select id="dVq"><option>最高</option><option selected>1080</option><option>720</option><option>480</option></select></label>
+      <label>音質<select id="dAq"><option>320</option><option selected>192</option><option>128</option></select></label>
+      <label>存到<span class="pathpick"><input id="dOut" placeholder="選擇 NAS 資料夾"><button onclick="pickFolder('dOut')">…</button></span></label>
+    </div>
+    <div class="row"><button class="accent big" onclick="startDownload()">↓ 加入下載</button>
+      <span class="hint">支援 YouTube、Bilibili、Instagram、Facebook、Threads、X、抖音、小紅書、TikTok 等。需要登入的內容請先在「⚙ 設定」上傳 cookies.txt。</span></div>
+  </section>
+
+  <section id="tab-upload" class="tab">
+    <div class="empty">上傳到 YouTube、Google 雲端硬碟、B 站會在第三階段加入。</div>
+  </section>
+
+  <section id="tab-tools" class="tab"><div class="oplist" id="toolsList"></div><div id="toolsForm"></div></section>
+
+  <section id="tab-help" class="tab help">
+    <h3>使用方式</h3>
+    <ul>
+      <li>這是裝在 NAS 上的影片工具，處理的是 NAS 分享資料夾裡的檔案，成品也存回 NAS。</li>
+      <li>按「選擇…」瀏覽 NAS 資料夾；手機或電腦上的檔案可以在選檔視窗按「⬆ 上傳到這裡」先傳到 NAS。</li>
+      <li>工作會排隊在 NAS 上執行，關掉網頁也會繼續；下方「工作」區可以看進度、紀錄、下載成品。</li>
+      <li>轉檔、字幕等吃 CPU 的工作一次做一個；下載可以同時進行（數量在「⚙ 設定」調整）。</li>
+      <li>需要登入的影片（會員、私人、年齡限制、被要求「確認不是機器人」）：在電腦瀏覽器用擴充功能（例如 Get cookies.txt LOCALLY）匯出 cookies.txt，到「⚙ 設定」上傳。</li>
+      <li>要讓 NAS 看到哪些資料夾，是在 Container Manager 的專案設定（docker-compose.yml）裡加 <code>/volume1/資料夾:/data/資料夾</code>。</li>
+    </ul>
+  </section>
+</main>
+
+<section id="jobsPanel">
+  <div class="row jobs-head"><h3>工作</h3><span id="jobsCount" class="hint"></span>
+    <button onclick="api('/api/jobs-clear',{})">清除已完成</button></div>
+  <div id="jobs"></div>
+</section>
+
+<div id="modal" class="modal hidden"><div class="box"><div class="mhead"><b id="mTitle"></b><button class="ghost" onclick="closeModal()">✕</button></div><div id="mBody"></div></div></div>
+<div id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -85,6 +85,11 @@ def logged_in(dom):
 
 def phone_text(t):
     """電腦版的說明（cookies.txt、程式資料夾、Firefox…）改成手機版的做法"""
+    if os.environ.get("VT_PLATFORM") == "nas":           # NAS 網頁版：cookies.txt 在「設定」上傳
+        return (t.replace("按「安裝／更新下載引擎」", "在「⚙ 設定」按「更新下載引擎」")
+                 .replace("「安裝／更新下載引擎」", "「⚙ 設定」裡的「更新下載引擎」")
+                 .replace("放在程式資料夾", "在「⚙ 設定」上傳").replace("用 Firefox 登入 YouTube（程式會自動讀 Firefox 的登入狀態），", "")
+                 .replace("Chrome／Edge 的登入狀態讀不到。", ""))
     t = t.replace("按「安裝／更新下載引擎」", "在選單按「更新下載引擎」").replace("「安裝／更新下載引擎」", "選單裡的「更新下載引擎」")
     if not DESKTOP_ONLY.search(t):
         return t
@@ -107,7 +112,8 @@ def explain(msg):
 
 # ─────────── yt-dlp ───────────
 def ytdlp_cmd():
-    return [sys.executable, os.environ["YTDLP"], "--js-runtimes", "quickjs:" + os.environ.get("QJS", ""),
+    return [sys.executable, os.environ["YTDLP"], "--js-runtimes",
+            os.environ.get("JS_RUNTIMES") or "quickjs:" + os.environ.get("QJS", ""),
             "--remote-components", "ejs:github", "--no-cache-dir"]
 
 
@@ -281,13 +287,14 @@ def make_compatible(path):
     need_a = any(s.get("codec_type") == "audio" and s.get("codec_name") not in ("aac", "mp3") for s in streams)
     if not (need_v or need_a):
         return
-    hw = need_v and encoder_ok("h264_mediacodec")
+    hw_name = os.environ.get("HW_ENC", "h264_mediacodec")       # 手機：mediacodec；NAS：h264_qsv
+    hw = need_v and bool(hw_name) and encoder_ok(hw_name)
     status("轉成 H.264…" if need_v else "轉換音訊…")
     log(f"轉成相容格式（{'硬體編碼' if hw else 'CPU'}）：{Path(path).name}")
     if need_v:
         h = int(v.get("height") or 1080)
         br = "20M" if h > 1440 else "12M" if h > 1080 else "8M" if h > 720 else "4M"
-        args = (["-c:v", "h264_mediacodec", "-b:v", br, "-pix_fmt", "yuv420p"] if hw else
+        args = (["-c:v", hw_name, "-b:v", br, "-pix_fmt", "nv12" if "qsv" in hw_name else "yuv420p"] if hw else
                 ["-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p"])
     else:
         args = ["-c:v", "copy"]
