@@ -439,7 +439,7 @@ async function addSub() {
 setInterval(loadSubs, 30000);
 
 // ───────── 上傳 ─────────
-async function pickUploadFile() { const ps = await browse({mode: "file", kind: "video", title: "選擇要上傳的影片"}); if (ps && ps[0]) $("#uFile").value = ps[0]; }
+async function pickUploadFile() { const ps = await browse({mode: "file", kind: "video", title: "選擇要上傳的影片"}); if (ps) $("#uFile").value = ps; }
 async function startUpload() {
   const file = $("#uFile").value.trim();
   if (!file) return toast("請先選擇影片");
@@ -628,7 +628,7 @@ init();
 let SE_CUES = [];
 function fmtT(x) { x = Math.max(0, x); const h = Math.floor(x / 3600), m = Math.floor(x % 3600 / 60), s = x % 60;
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${s.toFixed(3).padStart(6, "0")}`; }
-async function pickSrt() { const ps = await browse({mode: "file", kind: "subtitle", title: "選擇字幕檔"}); if (ps && ps[0]) $("#seFile").value = ps[0]; }
+async function pickSrt() { const ps = await browse({mode: "file", kind: "subtitle", title: "選擇字幕檔"}); if (ps) $("#seFile").value = ps; }
 async function loadSrt() {
   const p = $("#seFile").value.trim(); if (!p) return toast("請先選擇字幕檔");
   try {
