@@ -106,7 +106,7 @@ def google_error(status, body):
 # ═════════════ Google（YouTube、雲端硬碟） ═════════════
 # Google 不允許 YouTube 和雲端硬碟權限在同一次授權裡要求，所以分兩次授權、分開存登入資料
 GOOGLE_SCOPES = {"yt": ["https://www.googleapis.com/auth/youtube.upload",
-                        "https://www.googleapis.com/auth/youtube.force-ssl"],
+                        "https://www.googleapis.com/auth/youtube"],   # 電視裝置授權只允許這組
                  "drive": ["https://www.googleapis.com/auth/drive.file"]}
 GOOGLE_NAMES = {"yt": "YouTube", "drive": "雲端硬碟"}
 _G_CLIENT = "google_client.json"
