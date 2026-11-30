@@ -706,6 +706,9 @@ def account(action, arg):
         if action == "set_client":
             up.set_google_client(arg)
             emit("ok", v="已設定 Google 憑證檔")
+        elif action == "playlists":
+            emit("playlists", items=[t for t, _ in up.youtube_playlists()])
+            return
         elif action == "google_logout":
             up.google_logout()
             emit("ok", v="已登出 Google")

@@ -153,6 +153,9 @@ fun rememberToolStarter(): (String) -> Unit {
     var upTid by rememberSaveable { mutableStateOf(sp.getString("up_tid", "21") ?: "21") }
     var upCopy by rememberSaveable { mutableStateOf(sp.getString("up_copy", "1") ?: "1") }
     var upSrc by rememberSaveable { mutableStateOf("") }
+    var upList by rememberSaveable { mutableStateOf(sp.getString("up_list", "") ?: "") }
+    var lists by remember { mutableStateOf<List<String>?>(null) }
+    var listMsg by remember { mutableStateOf("") }
     var upSub by rememberSaveable { mutableStateOf("") }
     var upThumb by rememberSaveable { mutableStateOf("") }
     var upDescFile by rememberSaveable { mutableStateOf("") }
@@ -341,6 +344,39 @@ fun rememberToolStarter(): (String) -> Unit {
                                 Choices("影片語言", listOf("zh-TW" to "中文（台灣）", "zh-HK" to "中文（香港）",
                                     "zh-CN" to "中文（中國）", "en" to "英文", "ja" to "日文", "ko" to "韓文"), upLang) { upLang = it }
                                 ExtraFile(ctx, "選字幕檔（.srt）", upSub, { choose("upsub", "*/*") }) { upSub = "" }
+                                OutlinedTextField(value = upList, onValueChange = { upList = it }, singleLine = true,
+                                    label = { Text("播放清單（空白＝不加入；打新名稱會自動建立）") })
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(onClick = {
+                                        listMsg = "讀取中…"
+                                        kotlin.concurrent.thread {
+                                            var got: List<String>? = null
+                                            var err = ""
+                                            while (!Engine.ready.value) Thread.sleep(300)
+                                            Engine.run(ctx.applicationContext, listOf("account", "playlists")) { ev ->
+                                                when (ev.optString("ev")) {
+                                                    "playlists" -> {
+                                                        val a = ev.optJSONArray("items")
+                                                        got = if (a == null) emptyList()
+                                                        else (0 until a.length()).map { a.getString(it) }
+                                                    }
+                                                    "error" -> err = ev.optString("detail")
+                                                }
+                                            }
+                                            lists = got
+                                            listMsg = when {
+                                                got == null -> "✘ " + err.ifEmpty { "讀不到播放清單" }
+                                                got!!.isEmpty() -> "頻道還沒有播放清單，直接打名稱就會建立"
+                                                else -> ""
+                                            }
+                                        }
+                                    }) { Text("選擇現有清單…") }
+                                    if (upList.isNotEmpty()) TextButton(onClick = { upList = "" }) { Text("✕") }
+                                }
+                                if (listMsg.isNotEmpty()) Text(listMsg, style = MaterialTheme.typography.bodySmall)
+                                lists?.takeIf { it.isNotEmpty() }?.let { ls ->
+                                    Choices("點一下選擇", ls.map { it to it }, upList) { upList = it }
+                                }
                             }
                             if ("yt" in ds || "bili" in ds) {
                                 ExtraFile(ctx, "選縮圖／封面", upThumb, { choose("upthumb", "image/*") }) { upThumb = "" }
@@ -394,11 +430,12 @@ fun rememberToolStarter(): (String) -> Unit {
                         opts.put("dests", JSONArray(upDests.split(",").filter { it.isNotEmpty() }))
                             .put("title", upTitle).put("desc", upDesc).put("tags", upTags).put("priv", upPriv)
                             .put("cat", upCat).put("lang", upLang).put("folder", upFolder).put("share", upShare)
-                            .put("tid", upTid).put("copy", upCopy).put("src", upSrc)
+                            .put("tid", upTid).put("copy", upCopy).put("src", upSrc).put("playlist", upList.trim())
                         sp.edit().putString("up_dests", upDests).putString("up_title", upTitle)
                             .putString("up_desc", upDesc).putString("up_tags", upTags).putString("up_priv", upPriv)
                             .putString("up_cat", upCat).putString("up_lang", upLang).putString("up_folder", upFolder)
-                            .putBoolean("up_share", upShare).putString("up_tid", upTid).putString("up_copy", upCopy).apply()
+                            .putBoolean("up_share", upShare).putString("up_tid", upTid).putString("up_copy", upCopy)
+                            .putString("up_list", upList.trim()).apply()
                     }
                     Jobs.addTool(tool, uris, names, opts.toString())
                     DownloadService.kick(ctx)
