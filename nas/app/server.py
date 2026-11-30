@@ -638,6 +638,12 @@ class H(BaseHTTPRequestHandler):
                 return self.ok({"cues": [{"a": a, "b": b, "t": t} for a, b, t in cues]})
             if path == "/api/file":
                 return self.send_file(safe(q.get("path")), q.get("dl") == "1")
+            if path == "/api/youtube/playlists":
+                import uploaders as up
+                try:
+                    return self.ok({"playlists": [{"name": n, "id": i} for n, i in up.youtube_playlists()]})
+                except Exception as e:
+                    return self.fail(str(e), 400)
             if path == "/api/upload-status":
                 import uploaders as up
                 return self.ok({"yt": up.google_logged_in("yt"), "drive": up.google_logged_in("drive"),

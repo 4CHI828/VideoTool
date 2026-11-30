@@ -109,7 +109,7 @@
       <label>標籤（用逗號分開）<input id="uTags"></label>
       <label class="full">說明<textarea id="uDesc" rows="3"></textarea></label>
       <label>YouTube 隱私<select id="uPriv"><option value="unlisted">不公開（有連結的人可看）</option><option value="public">公開</option><option value="private">私人</option></select></label>
-      <label>YouTube 播放清單（沒有就留空）<input id="uPlaylist"></label>
+      <label>YouTube 播放清單<span class="pathpick"><select id="uPlaylist"><option value="">不加入播放清單</option></select><button onclick="loadPlaylists(true)">重新讀取</button></span></label>
       <label>雲端硬碟資料夾<input id="uFolder" value="VideoTool"></label>
       <label>B 站分區<select id="uTid"><option value="21" selected>日常</option><option value="17">單機遊戲</option><option value="65">網路遊戲</option><option value="172">手機遊戲</option><option value="171">電子競技</option><option value="138">搞笑</option></select></label>
     </div>

@@ -430,6 +430,7 @@ async function loadUploadAccounts() {
       }, 4000);
     } catch (e) { toast(e.message); }
   });
+  loadPlaylists(false);
   box.querySelectorAll("button[data-out]").forEach(b => b.onclick = async () => {
     await api("/api/google/logout", {part: b.dataset.out}); loadUploadAccounts();
   });
@@ -602,4 +603,15 @@ async function saveSrt(asNew) {
     const r = await api("/api/sub/save", {path: p, out, cues: SE_CUES});
     toast(`已儲存 ${r.n} 句字幕`);
   } catch (e) { toast(e.message); }
+}
+
+async function loadPlaylists(manual) {
+  const sel = $("#uPlaylist"); if (!sel) return;
+  const keep = sel.value;
+  try {
+    const r = await api("/api/youtube/playlists");
+    sel.innerHTML = `<option value="">不加入播放清單</option>` + r.playlists.map(p => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join("");
+    if (keep) sel.value = keep;
+    if (manual) toast(`已讀取 ${r.playlists.length} 個播放清單`);
+  } catch (e) { if (manual) toast(e.message); }
 }
