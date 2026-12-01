@@ -416,6 +416,35 @@ def check_ffmpeg():
             sys.exit(f"錯誤：找不到 {tool}，請先安裝 ffmpeg 並加入 PATH。")
 
 
+def scan_duration(path, data=None):
+    """檔頭沒有長度時（直播錄影的 FLV／TS 常見）：先看各軌長度，再把檔案快速掃一遍算出實際長度"""
+    try:
+        if data is None:
+            out = run(["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", "-show_format", str(path)],
+                      capture_output=True, text=True, timeout=600).stdout
+            data = json.loads(out or "{}")
+        d = float((data.get("format") or {}).get("duration") or 0)
+        if d > 0:
+            return d
+        ds = [float(s.get("duration") or 0) for s in data.get("streams", [])]
+        if max(ds or [0]) > 0:
+            return max(ds)
+    except Exception:
+        pass
+    print("（檔案沒有記錄長度，正在掃描整個檔案計算長度…）", flush=True)
+    try:
+        r = run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-map", "0:a:0?", "-map", "0:v:0?",
+                 "-c", "copy", "-f", "null", "-progress", "pipe:1", "-"],
+                capture_output=True, text=True, timeout=3600)
+        last = 0.0
+        for line in r.stdout.splitlines():
+            if line.startswith("out_time_us=") and line[12:].strip().lstrip("-").isdigit():
+                last = max(last, int(line[12:]) / 1e6)
+        return last
+    except Exception:
+        return 0.0
+
+
 def probe(path):
     """讀取影片資訊：編碼、解析度、幀率、是否有音軌、長度。"""
     cmd = ["ffprobe", "-v", "error", "-print_format", "json",
@@ -440,7 +469,7 @@ def probe(path):
         "acodec": a.get("codec_name") if a else None,
         "sample_rate": a.get("sample_rate") if a else None,
         "channels": a.get("channels") if a else None,
-        "duration": float(data["format"].get("duration", 0) or 0),
+        "duration": float(data["format"].get("duration", 0) or 0) or scan_duration(path, data),
         "rotation": _rotation(v),
     }
 

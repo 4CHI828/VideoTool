@@ -215,10 +215,13 @@ def media_duration(path):
     try:
         out = vt.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
                       "-of", "default=nw=1:nk=1", str(path)],
-                     capture_output=True, text=True, timeout=60).stdout.strip()
-        return float(out)
+                     capture_output=True, text=True, timeout=600).stdout.strip()
+        d = float(out)
+        if d > 0:
+            return d
     except Exception:
-        return 0.0
+        pass
+    return vt.scan_duration(path)
 
 
 LAST = {"expect": None}
@@ -1440,7 +1443,7 @@ def _transcribe_one(p):
     src = need(p, "input", "影片或音訊")
     d = media_duration(src)
     if d <= 0:
-        raise OpError("無法讀取長度，檔案可能損壞或沒有聲音。")
+        raise OpError("無法讀取長度：掃描整個檔案也找不到聲音或影像，檔案可能損壞、沒有聲音，或還在錄影中。")
     try:
         out_j = vt.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(src)],
                        capture_output=True, text=True, timeout=60).stdout
