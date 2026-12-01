@@ -765,6 +765,9 @@ def transcribe_sherpa(wav, m, model_dir, duration, language="auto", prompt="", t
         print(f"CPU {logical} 執行緒" + (f"、可用記憶體 {ram:.1f} GB" if ram else "") +
               f"：同時辨識 {jobs} 段（每段 {per_threads} 個執行緒）", flush=True)
     seg_len = CHUNK_SEC if jobs == 1 else max(120, min(CHUNK_SEC, duration / (jobs * 3)))
+    if os.environ.get("VT_PLATFORM") == "nas":
+        # NAS 的 CPU 較慢：每段切短一點，進度、剩餘時間和辨識出的文字才會常常更新
+        seg_len = min(seg_len, 180 if m["kind"] == "qwen3" else 120)
 
     def run_one(lane, cw, register):
         out, rc = _run_proc([str(exe), "--config=args.txt", cw.name], work, env, register,

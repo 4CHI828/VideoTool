@@ -103,3 +103,4 @@ video#sPreview{max-width:100%;max-height:340px;margin:6px 0;border-radius:6px;ba
 .mstat.no{color:#e65100}
 .grid label.wide{grid-column:span 2}
 .pathpick button{white-space:nowrap}
+.ghost.icon{font-size:20px;line-height:1;padding:4px 10px}

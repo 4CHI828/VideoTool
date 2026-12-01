@@ -393,7 +393,15 @@ function renderJob(j) {
   if (speed === "轉檔中") speed = "";
   if (j.now) j._skew = j.now - Date.now() / 1000;
   const run = j.state === "run";
-  const prog = run ? `${j.pct > 0 ? `<b class="c-pct">${Math.round(j.pct)}%</b>` : ""}${speed ? `<span class="c-speed">磁碟速度 ${esc(speed)}</span>` : ""}<span class="c-used" data-used="${j.id}">${esc(usedText(j))}</span>${left ? `<span class="c-left">剩餘 ${esc(left)}</span>` : ""}` : "";
+  // 處理速度（例如語音辨識 5.0x＝1 分鐘處理 5 分鐘的影片），和預估總共要多久、幾點完成
+  const mult = j.mult ? `<span class="c-speed">${j.title && j.title.startsWith("語音轉字幕") ? "辨識速度" : "處理速度"} ${esc(j.mult)}</span>` : "";
+  let total = "";
+  if (run && j.eta_sec > 0 && j.started) {
+    const usedSec = Date.now() / 1000 + (j._skew || 0) - j.started;
+    const fin = new Date(Date.now() + j.eta_sec * 1000);
+    total = `<span class="c-left">預估共 ${clockText(usedSec + j.eta_sec)}，約 ${fin.toLocaleTimeString("zh-TW", {hour12: false, hour: "2-digit", minute: "2-digit"})} 完成</span>`;
+  }
+  const prog = run ? `${j.pct > 0 ? `<b class="c-pct">${Math.round(j.pct)}%</b>` : ""}${speed ? `<span class="c-speed">磁碟速度 ${esc(speed)}</span>` : ""}${mult}<span class="c-used" data-used="${j.id}">${esc(usedText(j))}</span>${left ? `<span class="c-left">剩餘 ${esc(left)}</span>` : ""}${total}` : "";
   const outs = (j.outputs || []).slice(0, 6).map(p => /\.\w{2,5}$/.test(base(p))
     ? `<a href="/api/file?${new URLSearchParams({path: p, dl: 1})}" title="${esc(p)}">⬇ ${esc(base(p))}</a>`
     : `<span class="hint" title="${esc(p)}">📁 ${esc(base(p))}</span>`).join("");
@@ -548,7 +556,7 @@ function connectEvents() {
     const {id, v} = JSON.parse(e.data); const pre = $("#logPre");
     const jj = JOBS.get(+id);
     if (jj) {
-      jj.tail = [...(jj.tail || []), v].slice(-6);
+      if (v.trim()) jj.tail = [...(jj.tail || []), v].slice(-6);
       const box = document.querySelector(`#job${id} .tail`);
       if (box) box.innerHTML = jj.tail.map(x => `<div>${esc(x)}</div>`).join("");
     }

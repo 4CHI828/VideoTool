@@ -160,6 +160,8 @@ def new_job(kind, title, spec):
 
 
 def add_log(j, text):
+    if text.strip():
+        text = time.strftime("[%H:%M:%S] ") + text          # 每行訊息加上時間
     j["logs"].append(text)
     if len(j["logs"]) > 600:
         del j["logs"][:100]
@@ -292,6 +294,8 @@ def run_job(j):
                     j["pct"] = float(f[1])
                     j["speed"] = human_speed(f[3]) if f[3] != "0" else ""
                     j["eta"] = fmt_eta(f[4])
+                    j["eta_sec"] = max(float(f[4]), 0) if f[4].lstrip("-").replace(".", "").isdigit() else 0
+                    j["mult"] = f[5] if len(f) >= 6 and f[5] != "-" else ""
                     j["status"] = "處理中…"
                     touch(j)
                 continue
