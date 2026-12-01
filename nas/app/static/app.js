@@ -288,6 +288,10 @@ function renderForm(formId, op) {
     switch (f.kind) {
       case "check": h += `<label class="chk" data-f="${f.key}"><input type="checkbox" id="${id}" ${val ? "checked" : ""}> ${esc(f.label)}</label>`; continue;
       case "choice": inp = `<select id="${id}">${f.options.map(o => `<option ${String(o) === String(val) ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`; break;
+      case "model":
+        inp = `<span class="pathpick"><select id="${id}">${f.options.map(o => `<option ${String(o) === String(val) ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>
+          <button type="button" data-mdl="dl" data-id="${id}">下載</button><button type="button" data-mdl="del" data-id="${id}">刪除</button></span>
+          <span class="mstat" id="${id}_st"></span>`; break;
       case "int": case "float": inp = `<input type="number" id="${id}" value="${esc(val)}" ${f.lo != null ? `min="${f.lo}"` : ""} ${f.hi != null ? `max="${f.hi}"` : ""} step="${f.step || (f.kind === "int" ? 1 : "any")}">`; break;
       case "video": case "audio": case "image": case "subtitle":
         inp = `<span class="pathpick"><input id="${id}" value="" placeholder="按右邊選擇"><button type="button" data-pick="${f.kind}" data-id="${id}">選擇…</button></span>`; break;
@@ -297,13 +301,26 @@ function renderForm(formId, op) {
       case "outdir": inp = `<span class="pathpick"><input id="${id}" value="" placeholder="留空＝自動"><button type="button" data-dir="${id}">…</button></span>`; break;
       default: inp = `<input id="${id}" value="${esc(val)}">`;
     }
-    h += `<label data-f="${f.key}">${esc(f.label)}${inp}${hint}</label>`;
+    h += `<label data-f="${f.key}"${f.kind === "model" ? ' class="wide"' : ""}>${esc(f.label)}${inp}${hint}</label>`;
   }
   h += `</div><div class="row"><button class="accent big" id="go_${op.key}">▶ 開始</button></div></div>`;
   el.innerHTML = h;
   el.querySelectorAll("[data-pick]").forEach(b => b.onclick = async () => { const p = await browse({kind: KIND_EXT[b.dataset.pick]}); if (p) $("#" + b.dataset.id).value = p; });
   el.querySelectorAll("[data-pickm]").forEach(b => b.onclick = async () => { const ps = await browse({mode: "files", kind: "image", title: "選擇圖片（可以多選）"}); if (ps && ps.length) { const i = $("#" + b.dataset.id); i.dataset.list = JSON.stringify(ps); i.value = `${ps.length} 張：${ps.map(base).join("、")}`; } });
   el.querySelectorAll("[data-save]").forEach(b => b.onclick = () => pickSave(b.dataset.save));
+  el.querySelectorAll("select").forEach(s => { if ($("#" + s.id + "_st")) { s.addEventListener("change", () => modelStatus(s.id)); modelStatus(s.id); } });
+  el.querySelectorAll("[data-mdl]").forEach(b => b.onclick = async () => {
+    const name = $("#" + b.dataset.id).value;
+    if (b.dataset.mdl === "dl") {
+      const ids = await api("/api/jobs", {type: "op", op: "model_download", params: {model: name}}).catch(e => toast(e.message));
+      if (ids) { toast("已加入工作：下載模型，下載完成後這裡會顯示「已下載」"); jobsIntoView(); }
+    } else {
+      if (!confirm(`刪除模型「${name}」？之後要用時需要重新下載。`)) return;
+      const r = await api("/api/models/delete", {name}).catch(e => toast(e.message));
+      if (r) toast(`已刪除，釋放 ${human(r.freed || 0)}`);
+    }
+    modelStatus(b.dataset.id);
+  });
   el.querySelectorAll("[data-dir]").forEach(b => b.onclick = () => pickFolder(b.dataset.dir));
   const values = () => {
     const p = {};
@@ -393,6 +410,11 @@ function renderJob(j) {
     await api(`/api/jobs/${j.id}/${a}`, {});
   });
   const n = [...JOBS.values()];
+  if (j.title && j.title.includes("語音模型") && j.state === "done" && !j._mref) {   // 模型下載完：更新表單上的狀態
+    j._mref = true;
+    MODELS_CACHE = null;
+    document.querySelectorAll(".mstat").forEach(x => modelStatus(x.id.replace(/_st$/, "")));
+  }
   if (j.title && j.title.startsWith("合併")) {       // 合併分頁顯示最近一次合併的進度
     const mp = $("#mergeProg");
     if (mp) mp.innerHTML = ["wait", "run"].includes(j.state)
@@ -676,4 +698,15 @@ async function loadPlaylists(manual) {
     if (keep) sel.value = keep;
     if (manual) toast(`已讀取 ${r.playlists.length} 個播放清單`);
   } catch (e) { if (manual) toast(e.message); }
+}
+
+// ───────── 語音辨識模型狀態 ─────────
+let MODELS_CACHE = null;
+async function modelStatus(selId, force) {
+  const st = $("#" + selId + "_st"); if (!st) return;
+  if (!MODELS_CACHE || force !== false) MODELS_CACHE = await api("/api/models").then(r => r.models).catch(() => MODELS_CACHE || []);
+  const m = MODELS_CACHE.find(x => x.name === $("#" + selId).value);
+  if (!m) { st.textContent = ""; return; }
+  st.className = "mstat " + (m.installed ? "ok" : "no");
+  st.textContent = m.installed ? `● 已下載（${human(m.size)}）` : `● 未下載（約 ${m.mb} MB，按「下載」或開始辨識時自動下載）`;
 }

@@ -1,1 +1,1 @@
-網頁加上「奇」圖示（瀏覽器分頁、書籤、手機加到主畫面）
+語音轉字幕：顯示模型是否已下載（可下載／刪除）；NAS 支援 SenseVoice 和 Qwen3-ASR，移除 NAS 不能用的 Whisper／Breeze

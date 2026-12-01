@@ -38,9 +38,9 @@ def read_wav(path):
 
 def main():
     opts, wav = parse(sys.argv[1:])
-    if "sense-voice-model" not in opts:
-        sys.exit("這個 NAS 小程式目前只支援 SenseVoice 模型")
     threads = int(opts.get("num-threads", "2"))
+    if "sense-voice-model" not in opts and "qwen3-asr-encoder" not in opts:
+        sys.exit("NAS 版目前只支援 SenseVoice 和 Qwen3-ASR 模型")
     vad = sherpa_onnx.VadModelConfig()
     vad.silero_vad.model = opts["silero-vad-model"]
     vad.silero_vad.threshold = float(opts.get("silero-vad-threshold", "0.45"))
@@ -49,9 +49,16 @@ def main():
     vad.silero_vad.max_speech_duration = float(opts.get("silero-vad-max-speech-duration", "12"))
     vad.sample_rate = 16000
     detector = sherpa_onnx.VoiceActivityDetector(vad, buffer_size_in_seconds=600)
-    rec = sherpa_onnx.OfflineRecognizer.from_sense_voice(
-        model=opts["sense-voice-model"], tokens=opts["tokens"], num_threads=threads,
-        language=opts.get("sense-voice-language", "auto"), use_itn=opts.get("sense-voice-use-itn", "true") == "true")
+    if "qwen3-asr-encoder" in opts:
+        rec = sherpa_onnx.OfflineRecognizer.from_qwen3_asr(
+            conv_frontend=opts["qwen3-asr-conv-frontend"], encoder=opts["qwen3-asr-encoder"],
+            decoder=opts["qwen3-asr-decoder"], tokenizer=opts["qwen3-asr-tokenizer"], num_threads=threads,
+            max_new_tokens=int(opts.get("qwen3-asr-max-new-tokens", "256")),
+            hotwords=opts.get("qwen3-asr-hotwords", ""))
+    else:
+        rec = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+            model=opts["sense-voice-model"], tokens=opts["tokens"], num_threads=threads,
+            language=opts.get("sense-voice-language", "auto"), use_itn=opts.get("sense-voice-use-itn", "true") == "true")
     rate, samples = read_wav(wav)
     if rate != 16000:
         sys.exit(f"音訊取樣率必須是 16000（目前 {rate}）")

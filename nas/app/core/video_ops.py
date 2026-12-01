@@ -1477,7 +1477,7 @@ def _transcribe_one(p):
                             "-c:a", "pcm_s16le", str(wav)], d, [wav])
         if LAST.get("stopped"):
             return None
-        print("② 語音辨識中（在你的電腦上執行，不會上傳）…", flush=True)
+        print("② 語音辨識中（在" + ("NAS" if os.environ.get("VT_PLATFORM") == "nas" else "你的電腦") + "上執行，不會上傳）…", flush=True)
         prompt = (p.get("prompt") or "").strip()
         show = p.get("show_text", True) in (True, "1", "true", "True")
 

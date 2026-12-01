@@ -345,9 +345,9 @@ def run_job(j):
                 pass
         n = nfiles or n
         dur = max(j["ended"] - j["started"], 0.001)
-        avg = f"，平均磁碟速度 {human_speed(total_bytes / dur)}" if total_bytes else ""
+        avg = f"，平均磁碟速度 {human_speed(total_bytes / dur)}" if total_bytes >= 1 << 20 else ""
         j["status"] = (f"✔ 完成 {n} 個檔案" if n else "✔ 完成") + f"（用時 {used}{avg}）"
-        add_log(j, f"耗時 {used}" + (f"，平均磁碟速度 {human_speed(total_bytes / dur)}" if total_bytes else ""))
+        add_log(j, f"耗時 {used}" + avg)
     j["speed"] = j["eta"] = ""
     cancel.unlink(missing_ok=True)
     touch(j, True)
@@ -430,14 +430,44 @@ def cancel_job(j):
 
 
 # ─────────── 新增工作 ───────────
+NAS_MODEL_OK = ("sense_voice", "qwen3")          # NAS 能用的辨識模型（Whisper／Breeze 要電腦版）
+
+
+def nas_models():
+    import whisper_engine as we
+    return [k for k, v in we.MODELS.items() if v.get("kind") in NAS_MODEL_OK]
+
+
+def models_status():
+    import whisper_engine as we
+    out = []
+    for k in nas_models():
+        p = we.find_model(k)
+        size = 0
+        if p:
+            p = Path(p)
+            size = p.stat().st_size if p.is_file() else sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+        out.append({"name": k, "installed": bool(p), "size": size, "mb": we.MODELS[k].get("mb", 0)})
+    return out
+
+
 def ops_spec():
     out = []
     for key, s in vo.OPS.items():
         if key in SKIP_OPS or any(str(f["kind"]).startswith("device") for f in s["fields"]):
             continue
-        out.append({"key": key, "cat": s["cat"], "name": s["name"], "desc": s.get("desc", ""),
-                    "fields": [{k: f[k] for k in ("key", "label", "kind", "default", "options", "hint", "show", "lo",
-                                                   "hi", "step")} for f in s["fields"]]})
+        fields = [{k: f[k] for k in ("key", "label", "kind", "default", "options", "hint", "show", "lo",
+                                     "hi", "step")} for f in s["fields"]]
+        for f in fields:
+            if f["key"] == "model" and f["kind"] == "choice":
+                ok = nas_models()
+                f["options"] = [o for o in f["options"] if o in ok]
+                if f["default"] not in ok:
+                    f["default"] = ok[0]
+                f["kind"] = "model"
+                f["hint"] = "中文建議用 SenseVoice（快）或 Qwen3-ASR（最準，較慢）。Whisper／Breeze 只有電腦版能用"
+        desc = s.get("desc", "").replace("在自己的電腦上辨識", "在 NAS 上辨識").replace("在你的電腦上", "在 NAS 上")
+        out.append({"key": key, "cat": s["cat"], "name": s["name"], "desc": desc, "fields": fields})
     return out
 
 
@@ -648,6 +678,8 @@ class H(BaseHTTPRequestHandler):
                 return self.ok({"cues": [{"a": a, "b": b, "t": t} for a, b, t in cues]})
             if path == "/api/file":
                 return self.send_file(safe(q.get("path")), q.get("dl") == "1")
+            if path == "/api/models":
+                return self.ok({"models": models_status()})
             if path == "/api/youtube/playlists":
                 import uploaders as up
                 try:
@@ -758,6 +790,11 @@ class H(BaseHTTPRequestHandler):
                 out = safe(b["out"]) if b.get("out") else f
                 we.write_srt_simple(cues, out)
                 return self.ok({"path": str(out), "n": len(cues)})
+            if path == "/api/models/delete":
+                import whisper_engine as we
+                if b.get("name") not in nas_models():
+                    return self.fail("沒有這個模型", 400)
+                return self.ok({"freed": we.delete_model(b["name"])})
             if path == "/api/subs":
                 s = sub_add(b)
                 threading.Thread(target=sub_check, args=(s,), daemon=True).start()
