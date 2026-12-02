@@ -37,13 +37,19 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => showTab(b
 
 // ───────── 對話框 ─────────
 function openModal(title, html) { $("#mTitle").textContent = title; $("#mBody").innerHTML = html; $("#modal").classList.remove("hidden"); }
-function closeModal() { $("#modal").classList.add("hidden"); $("#mBody").innerHTML = ""; }
+let MODAL_ONCLOSE = null;          // 視窗被關掉（取消、點外面）時要做的事，例如選檔視窗回傳「沒選」
+function closeModal() {
+  const f = MODAL_ONCLOSE; MODAL_ONCLOSE = null;
+  $("#modal").classList.add("hidden"); $("#mBody").innerHTML = "";
+  if (f) f();
+}
 $("#modal").addEventListener("click", e => { if (e.target.id === "modal") closeModal(); });
 
 // ───────── NAS 檔案瀏覽 ─────────
 // mode: file（單選）、files（多選）、folder（選資料夾）、save（選資料夾＋檔名）
 function browse({mode = "file", kind = "", title = "選擇檔案", start = "", name = ""} = {}) {
   return new Promise(resolve => {
+    const finish = v => { MODAL_ONCLOSE = null; closeModal(); resolve(v); };
     let cur = start || localStorage.getItem("lastDir") || "";
     let sel = new Set();
     let all = {dirs: [], files: []};
@@ -61,7 +67,9 @@ function browse({mode = "file", kind = "", title = "選擇檔案", start = "", n
       <div class="items" id="fsItems"></div>
       ${mode === "save" ? `<label style="margin-top:8px">檔名<input id="fsName" value="${esc(name)}"></label>` : ""}
       <div class="row" style="justify-content:flex-end"><span class="hint" id="fsSel"></span>
-      <button onclick="closeModal()">取消</button><button class="accent" id="fsOk">${mode === "folder" ? "選這個資料夾" : "確定"}</button></div></div>`);
+      <button id="fsCancel">取消</button><button class="accent" id="fsOk">${mode === "folder" ? "選這個資料夾" : "確定"}</button></div></div>`);
+    MODAL_ONCLOSE = () => resolve(null);
+    $("#fsCancel").onclick = () => closeModal();
     $("#fsSort").value = sortKey;
     $("#fsSort").onchange = () => { localStorage.setItem("fsSort", $("#fsSort").value); render(); };
     $("#fsQ").oninput = () => render();
@@ -99,7 +107,7 @@ function browse({mode = "file", kind = "", title = "選擇檔案", start = "", n
         el.innerHTML = `<span>${mode === "files" ? (sel.has(f.path) ? "☑" : "☐") : "📄"}</span><span class="n">${esc(f.name)}</span><span class="z">${fmtDate(f.mtime)}</span><span class="z">${human(f.size)}</span>`;
         el.onclick = () => {
           if (mode === "save") { $("#fsName").value = f.name; return; }
-          if (mode === "file") { remember(f.path); closeModal(); resolve(f.path); return; }
+          if (mode === "file") { remember(f.path); finish(f.path); return; }
           if (sel.has(f.path)) sel.delete(f.path); else sel.add(f.path);
           el.classList.toggle("sel", sel.has(f.path)); el.firstChild.textContent = sel.has(f.path) ? "☑" : "☐";
           sizeTxt();
@@ -117,7 +125,7 @@ function browse({mode = "file", kind = "", title = "選擇檔案", start = "", n
       box.innerHTML = r.length && isFile ? `<span class="hint">最近選過：</span>` + r.map(p =>
         `<button class="chip" data-p="${esc(p)}">${esc(p.split("/").pop())}</button>`).join("") : "";
       box.querySelectorAll("button.chip").forEach(b => b.onclick = () => {
-        if (mode === "file") { remember(b.dataset.p); closeModal(); resolve(b.dataset.p); }
+        if (mode === "file") { remember(b.dataset.p); finish(b.dataset.p); }
         else { if (sel.has(b.dataset.p)) sel.delete(b.dataset.p); else sel.add(b.dataset.p); sizeTxt(); }
       });
     }
@@ -135,9 +143,9 @@ function browse({mode = "file", kind = "", title = "選擇檔案", start = "", n
       showRecents(); render();
     }
     $("#fsOk").onclick = () => {
-      if (mode === "folder") { closeModal(); resolve(cur); }
-      else if (mode === "save") { const n = $("#fsName").value.trim(); closeModal(); resolve(n ? cur + "/" + n : ""); }
-      else if (mode === "files") { closeModal(); resolve([...sel]); }
+      if (mode === "folder") { finish(cur); }
+      else if (mode === "save") { const n = $("#fsName").value.trim(); finish(n ? cur + "/" + n : ""); }
+      else if (mode === "files") { finish([...sel]); }
       else toast("請點一個檔案");
     };
     $("#fsMk").onclick = async () => {
@@ -573,6 +581,7 @@ async function loadJobs() {
 }
 
 // ───────── 設定 ─────────
+let WS_DRAFT = null;               // 選資料夾時暫存「自動上傳資料夾」的編輯內容，選完回到設定不會不見
 async function openSettings() {
   const s = (await api("/api/info")).settings;
   const yt = await api("/api/ytdlp").catch(() => ({version: "?"}));
@@ -595,7 +604,8 @@ async function openSettings() {
     <label>程式版本：${esc(INFO.version)}<span><button id="stUp">檢查程式更新</button></span></label></div>`);
   $("#stPwBtn").onclick = async () => { await api("/api/settings", {password: $("#stPw").value}); toast($("#stPw").value ? "已設定密碼" : "已取消密碼"); closeModal(); };
   $("#stMaxBtn").onclick = async () => { await api("/api/settings", {max_downloads: +$("#stMax").value}); toast("已儲存"); };
-  let WS = (s.watches || []).filter(w => w.action === "upload").map(w => ({dir: w.dir, gap: w.gap || 30}));
+  let WS = WS_DRAFT || (s.watches || []).filter(w => w.action === "upload").map(w => ({dir: w.dir, gap: w.gap || 30}));
+  const fromDraft = !!WS_DRAFT; WS_DRAFT = null;
   const drawWS = () => {
     $("#stWList").innerHTML = WS.length ? WS.map((w, i) => `<div class="wrow"><span class="pathpick"><input data-i="${i}" class="wdir" value="${esc(w.dir)}" placeholder="選擇資料夾"><button data-pick="${i}">…</button></span>
       <label class="wgap">直播結束判定<input data-g="${i}" type="number" min="1" max="720" value="${w.gap}">分鐘</label><button data-del="${i}" title="移除這個資料夾">✕</button></div>`).join("")
@@ -603,10 +613,15 @@ async function openSettings() {
     $("#stWList").querySelectorAll(".wdir").forEach(x => x.onchange = () => WS[+x.dataset.i].dir = x.value.trim());
     $("#stWList").querySelectorAll("[data-g]").forEach(x => x.onchange = () => WS[+x.dataset.g].gap = +x.value || 30);
     $("#stWList").querySelectorAll("[data-pick]").forEach(b => b.onclick = async () => {
-      const d = await browse({mode: "folder", title: "選擇要自動上傳的資料夾"}); if (d) { WS[+b.dataset.pick].dir = d; drawWS(); } });
+      const i = +b.dataset.pick;
+      const d = await browse({mode: "folder", title: "選擇要自動上傳的資料夾"});
+      if (d) WS[i].dir = d;
+      WS_DRAFT = WS; await openSettings();          // 選完（或取消）回到設定，按「儲存資料夾設定」才會生效
+    });
     $("#stWList").querySelectorAll("[data-del]").forEach(b => b.onclick = () => { WS.splice(+b.dataset.del, 1); drawWS(); });
   };
   drawWS();
+  if (fromDraft) { $("#stWList").scrollIntoView({block: "center"}); $("#stWBtn").classList.add("pulse"); }
   $("#stWAdd").onclick = () => { WS.push({dir: "", gap: 30}); drawWS(); };
   $("#stWBtn").onclick = async () => {
     const list = WS.filter(w => w.dir).map(w => ({dir: w.dir, action: "upload", gap: w.gap}));

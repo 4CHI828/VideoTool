@@ -112,3 +112,4 @@ video#sPreview{max-width:100%;max-height:340px;margin:6px 0;border-radius:6px;ba
 .wrow .pathpick{flex:1;min-width:260px}
 .wrow .wgap{display:flex !important;flex-direction:row !important;align-items:center;gap:4px;font-size:13px;white-space:nowrap;margin:0}
 .wrow .wgap input{width:64px}
+.pulse{animation:pulse 1s ease-in-out 3}@keyframes pulse{50%{box-shadow:0 0 0 6px rgba(47,111,219,.35)}}
