@@ -883,11 +883,18 @@ class H(BaseHTTPRequestHandler):
                         safe(wd)                      # 只能是 DATA 資料夾裡的路徑
                     kw["watch_dir"] = wd
                 if "watch_action" in b:
-                    kw["watch_action"] = b["watch_action"] if b["watch_action"] in ("", "split") else ""
+                    kw["watch_action"] = b["watch_action"] if b["watch_action"] in ("", "split", "upload") else ""
                 if "watch_min" in b:
                     kw["watch_min"] = max(1, min(600, int(b["watch_min"] or 30)))
+                old = settings()
+                new_wd = kw.get("watch_dir", old.get("watch_dir", ""))
+                new_act = kw.get("watch_action", old.get("watch_action", ""))
+                if new_act and (new_act != old.get("watch_action") or new_wd != old.get("watch_dir")):
+                    base_n = watch_baseline(new_wd)
+                else:
+                    base_n = None
                 save_settings(**kw)
-                return self.ok({"settings": self.public_settings()})
+                return self.ok({"settings": self.public_settings(), "baseline": base_n})
             if path == "/api/google/client":
                 import uploaders as up
                 txt = b.get("text", "")
@@ -1205,15 +1212,32 @@ def watch_mark(path):
     done = watch_done_set()
     done.add(path)
     tmp = WATCH_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(sorted(done)[-5000:], ensure_ascii=False), "utf-8")
+    tmp.write_text(json.dumps(sorted(done)[-20000:], ensure_ascii=False), "utf-8")
     os.replace(tmp, WATCH_FILE)
+
+
+def watch_baseline(wd):
+    """開啟自動處理時：資料夾裡現有的錄影都當作已處理，只處理之後新錄的（避免把舊錄影全部上傳）"""
+    if not wd or not Path(wd).is_dir():
+        return 0
+    done = watch_done_set()
+    n = 0
+    for f in Path(wd).rglob("*"):
+        if f.is_file() and f.suffix.lower() in VIDEO_EXT and str(f) not in done:
+            done.add(str(f))
+            n += 1
+    tmp = WATCH_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(sorted(done)[-20000:], ensure_ascii=False), "utf-8")
+    os.replace(tmp, WATCH_FILE)
+    _watch_seen.clear()
+    return n
 
 
 def watch_scan():
     st = settings()
     wd = (st.get("watch_dir") or "").strip()
     action = st.get("watch_action") or ""
-    if not wd or not Path(wd).is_dir() or action not in ("split",):
+    if not wd or not Path(wd).is_dir() or action not in ("split", "upload"):
         _watch_seen.clear()
         return
     minutes = max(1, int(st.get("watch_min") or 30))
@@ -1222,7 +1246,7 @@ def watch_scan():
     for f in Path(wd).rglob("*"):
         if not f.is_file() or f.suffix.lower() not in VIDEO_EXT:
             continue
-        if any(p.endswith("_分割") for p in f.parts):          # 自己切出來的檔案不再處理
+        if any(p.endswith("_分割") or p == "已上傳" for p in f.parts):   # 自己切出來的、已上傳的不再處理
             continue
         key = str(f)
         if key in done:
@@ -1239,9 +1263,16 @@ def watch_scan():
         if now - prev[1] >= 180 and now - mtime >= 180 and size > 0:
             watch_mark(key)
             _watch_seen.pop(key, None)
-            args = ["split", key, "--every", f"{minutes}:00"]
-            new_job("vt", f"自動分割：{f.name}（每 {minutes} 分鐘）", {"args": args})
-            log("錄影自動分割：", key)
+            if action == "upload":
+                sp = {"path": key, "targets": ["yt"], "title": f.stem, "desc": "", "tags": "",
+                      "privacy": st.get("watch_privacy", "public"), "playlist": "", "playlist_auto": True,
+                      "watch_root": wd, "move_done": wd, "language": "zh-TW", "tid": 21, "folder": "VideoTool"}
+                new_job("upload", f"自動上傳 YouTube：{f.name}", sp)
+                log("錄影自動上傳：", key)
+            else:
+                args = ["split", key, "--every", f"{minutes}:00"]
+                new_job("vt", f"自動分割：{f.name}（每 {minutes} 分鐘）", {"args": args})
+                log("錄影自動分割：", key)
 
 
 def watch_loop():

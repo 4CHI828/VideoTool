@@ -25,6 +25,8 @@ def main():
         print(f"@@PROGRESS {pct:.1f} {sent} {speed:.0f} {eta:.0f} - {now - t0:.1f}", flush=True)
 
     path = spec["path"]
+    if spec.get("playlist_auto") and "yt" in spec["targets"]:
+        spec["playlist"] = auto_playlist(path, spec.get("watch_root", ""))
     title = spec.get("title") or os.path.splitext(os.path.basename(path))[0]
     desc = spec.get("desc", "")
     tags = [t.strip() for t in (spec.get("tags") or "").replace("，", ",").split(",") if t.strip()]
@@ -52,7 +54,69 @@ def main():
         except Exception as e:
             failed += 1
             print(f"✘ {tg} 上傳失敗：{str(e)[:300]}", flush=True)
+    if spec.get("move_done") and not failed and os.path.isfile(path):
+        move_done(path, spec["move_done"])
     sys.exit(1 if failed == len(spec["targets"]) else 0)
+
+
+def _norm(s):
+    """比對名稱用：轉成台灣繁體、去掉空白和符號、英文小寫（「静静在夏天」和「靜靜在夏天」視為相同）"""
+    import re
+    import zh_convert
+    s = zh_convert.s2twp(s or "")
+    return re.sub(r"[\s\W_]+", "", s).lower()
+
+
+def auto_playlist(path, root):
+    """依主播資料夾或檔名，找名稱相同的 YouTube 播放清單；找不到就不加入"""
+    try:
+        lists = U.youtube_playlists()
+    except Exception as e:
+        print(f"（讀不到播放清單，這次不加入播放清單：{e}）", flush=True)
+        return ""
+    p = os.path.abspath(path)
+    rel_dirs = []
+    d = os.path.dirname(p)
+    while d and (not root or os.path.abspath(d) != os.path.abspath(root)) and d != os.path.dirname(d):
+        rel_dirs.append(os.path.basename(d))
+        d = os.path.dirname(d)
+    names = [_norm(x) for x in rel_dirs]                  # 最近的資料夾優先
+    fname = _norm(os.path.basename(p))
+    best = ""
+    for title, _pid in lists:
+        n = _norm(title)
+        if n and n in names:
+            print(f"播放清單：依資料夾「{rel_dirs[names.index(n)]}」加入「{title}」", flush=True)
+            return title
+        if n and len(n) >= 2 and n in fname and len(n) > len(_norm(best)):
+            best = title
+    if best:
+        print(f"播放清單：依檔名加入「{best}」", flush=True)
+    else:
+        print("播放清單：找不到和資料夾或檔名同名的播放清單，這次不加入", flush=True)
+    return best
+
+
+def move_done(path, root):
+    """上傳成功後移到 <錄影資料夾>/已上傳/，保留原本的子資料夾"""
+    import shutil
+    root = os.path.abspath(root)
+    rel = os.path.relpath(os.path.abspath(path), root)
+    if rel.startswith(".."):
+        rel = os.path.basename(path)
+    dst = os.path.join(root, "已上傳", rel)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    base, ext = os.path.splitext(dst)
+    k = 2
+    while os.path.exists(dst):
+        dst = f"{base} ({k}){ext}"
+        k += 1
+    shutil.move(path, dst)
+    for side in (".srt", ".vtt", ".ass", ".jpg", ".png", ".json"):    # 同名字幕、封面一起搬
+        s = os.path.splitext(path)[0] + side
+        if os.path.isfile(s):
+            shutil.move(s, os.path.splitext(dst)[0] + side)
+    print(f"已移到：{dst}", flush=True)
 
 
 if __name__ == "__main__":
