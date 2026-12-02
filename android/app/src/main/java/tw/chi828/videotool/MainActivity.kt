@@ -141,10 +141,16 @@ fun MainScreen() {
     var showLogin by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showSubs by remember { mutableStateOf(false) }
+    var showAuto by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var showTheme by remember { mutableStateOf(false) }
     var showLang by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { Subs.checkDue(ctx.applicationContext) }      // 有沒有訂閱的新影片
+    LaunchedEffect(Unit) {                                              // 監看資料夾有沒有要自動上傳的新影片
+        val app = ctx.applicationContext
+        kotlin.concurrent.thread { try { AutoUpload.scan(app) } catch (_: Exception) {} }
+        AutoUpload.schedule(app)
+    }
     var detail by remember { mutableStateOf<Job?>(null) }
     val startTool = rememberToolStarter()
 
@@ -169,6 +175,7 @@ fun MainScreen() {
                     DropdownMenuItem(text = { Text("清除已完成") }, onClick = { menu = false; Jobs.clearFinished() })
                     DropdownMenuItem(text = { Text("下載紀錄") }, onClick = { menu = false; showHistory = true })
                     DropdownMenuItem(text = { Text("訂閱頻道") }, onClick = { menu = false; showSubs = true })
+                    DropdownMenuItem(text = { Text("自動上傳 YouTube") }, onClick = { menu = false; showAuto = true })
                     DropdownMenuItem(text = { Text("深色模式") }, onClick = { menu = false; showTheme = true })
                     DropdownMenuItem(text = { Text("語言 Language") }, onClick = { menu = false; showLang = true })
                     DropdownMenuItem(text = { Text("關於／設定說明") }, onClick = { menu = false; showAbout = true })
@@ -302,6 +309,7 @@ fun MainScreen() {
     }
 
     if (showSubs) SubscriptionDialog(ctx) { showSubs = false }
+    if (showAuto) AutoUploadDialog(ctx) { showAuto = false }
     if (showHistory) HistoryDialog { showHistory = false }
     if (showTheme) {
         PickDialog("深色模式", listOf("system" to "跟隨手機", "light" to "淺色", "dark" to "深色"), UiPrefs.theme,

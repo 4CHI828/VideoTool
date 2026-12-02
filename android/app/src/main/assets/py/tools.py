@@ -468,8 +468,17 @@ def upload(E, src, name, opts, extra):
     if extra.get("desc") and extra["desc"].is_file():
         chap = extra["desc"].read_text("utf-8", "replace").strip()
 
+    tags = re.findall(r"\[([^\]]+)\]", stem)          # 直播錄影檔名：[2026-12-02 20-01-00][主播][標題]
+    m = re.search(r"(\d{4})-(\d{2})-(\d{2})[ _T](\d{2})[-_:](\d{2})", stem)
+    vals = {"{檔名}": stem, "{主播}": tags[1] if len(tags) >= 3 else "", "{標題}": tags[2] if len(tags) >= 3 else "",
+            "{日期}": f"{m[1]}-{m[2]}-{m[3]}" if m else time.strftime("%Y-%m-%d"),
+            "{時間}": f"{m[4]}:{m[5]}" if m else time.strftime("%H:%M")}
+
     def fill(t):
-        return (t or "").replace("{章節}", chap).replace("{檔名}", stem).strip()
+        t = (t or "").replace("{章節}", chap)
+        for k, v in vals.items():
+            t = t.replace(k, v)
+        return t.replace("<", "＜").replace(">", "＞").strip()
     title = fill(opts.get("title") or "{檔名}") or stem
     desc = fill(opts.get("desc") if opts.get("desc") is not None else "{章節}")
     tags = [t.strip() for t in re.split(r"[,，、]", opts.get("tags") or "") if t.strip()]

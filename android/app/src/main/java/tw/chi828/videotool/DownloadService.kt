@@ -319,6 +319,7 @@ class DownloadService : Service() {
             val now = Jobs.get(id) ?: job
             History.add(this, HistEntry(System.currentTimeMillis(), now.title, job.url, job.fmt, r.done,
                 if (r.done) "" else r.short.ifEmpty { "引擎異常結束" }, now.files))
+            if (r.done) AutoUpload.onDownloaded(this, now.files)      // 設定了「下載完成後自動上傳」就加入上傳
         }
         when {
             r.cancelled -> Jobs.update(id) { it.copy(state = JobState.CANCEL, status = "已取消", speed = "") }
