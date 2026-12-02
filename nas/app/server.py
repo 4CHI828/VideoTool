@@ -246,6 +246,10 @@ def run_job(j):
             spec_file = CONF / "tmp" / f"job_{j['id']}.json"
             spec_file.write_text(json.dumps(sp, ensure_ascii=False), "utf-8")
             cmd = [sys.executable, str(CORE / "engine.py"), "download", str(spec_file)]
+        elif j["kind"] == "record":
+            spec_file = CONF / "tmp" / f"job_{j['id']}.json"
+            spec_file.write_text(json.dumps(sp, ensure_ascii=False), "utf-8")
+            cmd = [sys.executable, str(CORE / "live_rec.py"), "record", str(spec_file)]
         elif j["kind"] == "upload":
             spec_file = CONF / "tmp" / f"job_{j['id']}.json"
             spec_file.write_text(json.dumps(sp, ensure_ascii=False), "utf-8")
@@ -297,7 +301,7 @@ def run_job(j):
                     j["eta"] = fmt_eta(f[4])
                     j["eta_sec"] = max(float(f[4]), 0) if f[4].lstrip("-").replace(".", "").isdigit() else 0
                     j["mult"] = f[5] if len(f) >= 6 and f[5] != "-" else ""
-                    j["status"] = "處理中…"
+                    j["status"] = "處理中…" if j["kind"] != "record" else f"● 錄影中　已錄 {vt.human_size(float(f[2]))}"
                     touch(j)
                 continue
             if line.startswith("@@OUTPUT "):
@@ -405,8 +409,8 @@ def scheduler():
             if j["kind"] == "download":
                 if sum(1 for r in running if r["kind"] == "download") >= maxdl:
                     continue
-            elif j["kind"] == "expand":
-                pass
+            elif j["kind"] in ("expand", "record"):
+                pass                                 # 直播錄影一開播就要錄，不排隊
             elif any(r["kind"] == "vt" for r in running):
                 continue                     # 轉檔很吃 CPU：一次做一個
             j["state"], j["status"], j["started"], j["pct"] = "run", "準備中…", time.time(), 0
@@ -701,6 +705,8 @@ class H(BaseHTTPRequestHandler):
                 return self.ok({"yt": up.google_logged_in("yt"), "drive": up.google_logged_in("drive"),
                                 "google_client": bool(up.google_client()), "bili": up.bili_logged_in(),
                                 "bili_user": (up.bili_user() if up.bili_logged_in() else "")})
+            if path == "/api/live":
+                return self.ok({"live": [dict(c, recording=bool(live_recording(c["url"]))) for c in live_load()]})
             if path == "/api/subs":
                 return self.ok({"subs": [{k: v for k, v in x.items() if k != "seen"} | {"seen_n": len(x.get("seen") or [])} for x in subs_load()]})
             if path == "/api/jobs":
@@ -805,6 +811,27 @@ class H(BaseHTTPRequestHandler):
                 if b.get("name") not in nas_models():
                     return self.fail("沒有這個模型", 400)
                 return self.ok({"freed": we.delete_model(b["name"])})
+            if path == "/api/live":
+                try:
+                    c = live_add(b)
+                except ValueError as e:
+                    return self.fail(str(e), 400)
+                threading.Thread(target=live_check, args=(c,), daemon=True).start()
+                return self.ok({"id": c["id"]})
+            if path.startswith("/api/live/"):
+                parts = path.split("/")
+                cid, act = parts[3], (parts[4] if len(parts) > 4 else "")
+                cur = next((x for x in live_load() if x["id"] == cid), None)
+                if not cur:
+                    return self.fail("找不到這個直播", 404)
+                if act == "check":
+                    threading.Thread(target=live_check, args=(cur,), daemon=True).start()
+                elif act == "toggle":
+                    live_update(cid, enabled=not cur.get("enabled", True))
+                elif act == "delete":
+                    with _live_lock:
+                        live_save([x for x in live_load() if x["id"] != cid])
+                return self.ok({})
             if path == "/api/subs":
                 s = sub_add(b)
                 threading.Thread(target=sub_check, args=(s,), daemon=True).start()
@@ -1218,6 +1245,100 @@ def watch_mark(path):
     os.replace(tmp, WATCH_FILE)
 
 
+# ───────── 直播錄影：定時檢查是否開播（Twitch 等 yt-dlp 支援的網站），開播就錄 ─────────
+LIVE_FILE = CONF / "live.json"
+_live_lock = threading.Lock()
+_live_busy = set()
+
+
+def live_load():
+    try:
+        return json.loads(LIVE_FILE.read_text("utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def live_save(lst):
+    tmp = LIVE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(lst, ensure_ascii=False, indent=1), "utf-8")
+    os.replace(tmp, LIVE_FILE)
+
+
+def live_update(cid, **kw):
+    with _live_lock:
+        lst = live_load()
+        for c in lst:
+            if c["id"] == cid:
+                c.update(kw)
+        live_save(lst)
+
+
+def live_recording(url):
+    with _jlock:
+        return next((JOBS[i] for i in ORDER if JOBS[i]["kind"] == "record" and JOBS[i]["state"] in ("wait", "run")
+                     and JOBS[i]["spec"].get("url") == url), None)
+
+
+def live_check(c):
+    if c["id"] in _live_busy:
+        return
+    _live_busy.add(c["id"])
+    try:
+        if live_recording(c["url"]):
+            live_update(c["id"], last_check=time.time(), last_msg="● 錄影中")
+            return
+        env = engine_env(CONF / "tmp" / "none")
+        r = subprocess.run([sys.executable, str(CORE / "live_rec.py"), "check", c["url"]],
+                           capture_output=True, env=env, timeout=180)
+        try:
+            info = json.loads(r.stdout.decode("utf-8", "replace").strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            info = {"live": False, "msg": "檢查失敗"}
+        if info.get("host") and not c.get("name"):
+            live_update(c["id"], name=info["host"])
+        if info.get("live") and not live_recording(c["url"]):
+            host = c.get("name") or info.get("host") or "直播主"
+            new_job("record", f"直播錄影：{host}", {"url": c["url"], "out": c["out"], "host": host,
+                                                   "title": info.get("title", "")})
+            live_update(c["id"], last_check=time.time(), last_msg="● 開播了，開始錄影",
+                        last_live=time.time())
+            log("直播錄影開始：", c["url"])
+        else:
+            live_update(c["id"], last_check=time.time(), last_msg=info.get("msg", ""))
+    except Exception as e:
+        live_update(c["id"], last_check=time.time(), last_msg="檢查失敗：" + str(e)[:120])
+    finally:
+        _live_busy.discard(c["id"])
+
+
+def live_loop():
+    while True:
+        time.sleep(30)
+        now = time.time()
+        for c in live_load():
+            if c.get("enabled", True) and now - c.get("last_check", 0) >= int(c.get("every_s", 120)):
+                threading.Thread(target=live_check, args=(c,), daemon=True).start()
+
+
+def live_add(body):
+    url = (body.get("url") or "").strip()
+    if not url.startswith(("http://", "https://")):
+        if re.fullmatch(r"[A-Za-z0-9_]{3,30}", url):
+            url = "https://www.twitch.tv/" + url        # 只打 Twitch 帳號名稱也可以
+        else:
+            raise ValueError("請輸入直播網址，例如 https://www.twitch.tv/頻道名稱")
+    out = str(safe(body.get("out") or str(DATA / "recordings" / "Twitch")))
+    c = dict(id=uuid.uuid4().hex[:8], url=url, name=body.get("name") or "", enabled=True,
+             every_s=max(60, int(body.get("every_s") or 120)), out=out, last_check=0, last_msg="等待第一次檢查…")
+    with _live_lock:
+        lst = live_load()
+        if any(x["url"].rstrip("/").lower() == url.rstrip("/").lower() for x in lst):
+            raise ValueError("這個直播已經在清單裡了")
+        lst.append(c)
+        live_save(lst)
+    return c
+
+
 def watch_baseline(wd):
     """開啟自動處理時：資料夾裡現有的錄影都當作已處理，只處理之後新錄的（避免把舊錄影全部上傳）"""
     if not wd or not Path(wd).is_dir():
@@ -1316,7 +1437,7 @@ def main():
     for f in (CONF / "tmp").glob("cancel_*"):
         f.unlink(missing_ok=True)
     load_jobs()
-    for fn in (scheduler, save_jobs, auto_update_ytdlp, subs_loop, watch_loop):
+    for fn in (scheduler, save_jobs, auto_update_ytdlp, subs_loop, watch_loop, live_loop):
         threading.Thread(target=fn, daemon=True).start()
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), H)
     srv.daemon_threads = True

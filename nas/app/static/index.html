@@ -107,6 +107,15 @@
     </div>
     <div class="row"><button class="accent" onclick="addSub()">＋ 新增訂閱</button></div>
     <ul id="subList" class="filelist"></ul>
+    <h3>直播錄影（Twitch 等：開播就自動錄）</h3>
+    <div class="grid">
+      <label class="full">直播網址<input id="lvUrl" placeholder="https://www.twitch.tv/jingjingzaixiatian（只打頻道名稱也可以）"></label>
+      <label>多久檢查一次<select id="lvEvery"><option value="60">每 1 分鐘</option><option value="120" selected>每 2 分鐘</option><option value="300">每 5 分鐘</option></select></label>
+      <label>存到<span class="pathpick"><input id="lvOut" placeholder="預設：recordings/Twitch"><button onclick="pickFolder('lvOut')">…</button></span></label>
+    </div>
+    <div class="row"><button class="accent" onclick="addLive()">＋ 新增直播</button>
+      <span class="hint">錄好的檔名和 bililive-go 一樣：主播資料夾／[時間][主播][標題].ts。錄影資料夾設成 recordings 的話，也會自動合併、上傳 YouTube。</span></div>
+    <ul id="liveList" class="filelist"></ul>
   </section>
 
   <section id="tab-upload" class="tab">

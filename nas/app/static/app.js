@@ -658,7 +658,7 @@ async function init() {
   ["dFmt", "dVq", "dAq", "dOut"].forEach(k => { const v = localStorage.getItem(k); if (v) $("#" + k).value = v; });
   if (!$("#dOut").value && INFO.roots.length) $("#dOut").value = INFO.data + "/" + INFO.roots[0];
   showTab(localStorage.getItem("tab") || "merge");
-  await loadJobs(); loadSubs(); connectEvents(); checkUpdate(false);
+  await loadJobs(); loadSubs(); loadLive(); connectEvents(); checkUpdate(false);
 }
 init();
 
@@ -749,3 +749,33 @@ document.addEventListener("click", e => {
   const c = e.target.closest(".cp[data-cp]");
   if (c) { e.preventDefault(); copyText(c.dataset.cp.replace(/&amp;/g, "&"), "已複製網址：" + c.dataset.cp.replace(/&amp;/g, "&")); }
 });
+
+// ───────── 直播錄影 ─────────
+async function loadLive() {
+  const ul = $("#liveList"); if (!ul) return;
+  const js = await api("/api/live").catch(() => null); if (!js) return;
+  if (!js.live.length) { ul.innerHTML = `<div class="empty">還沒有直播</div>`; return; }
+  ul.innerHTML = "";
+  for (const c of js.live) {
+    const li = document.createElement("li");
+    const st = c.recording ? `<b style="color:#e53935">● 錄影中</b>` : esc(c.last_msg || "");
+    li.innerHTML = `<span>${esc(c.name || c.url)}<br><small class="hint">${esc(c.url)} ・ ${c.enabled ? `每 ${Math.round(c.every_s / 60)} 分鐘檢查` : "已暫停"} ・ ${st}${c.last_check ? " ・ 上次 " + new Date(c.last_check * 1000).toLocaleTimeString("zh-TW", {hour12: false}) : ""}</small></span>
+      <button data-a="check">立即檢查</button><button data-a="toggle">${c.enabled ? "暫停" : "啟用"}</button><button data-a="delete">刪除</button>`;
+    li.querySelectorAll("button[data-a]").forEach(b => b.onclick = async () => {
+      if (b.dataset.a === "delete" && !confirm("確定刪除這個直播？（已錄好的檔案不會刪）")) return;
+      await api(`/api/live/${c.id}/${b.dataset.a}`, {});
+      if (b.dataset.a === "check") toast("檢查中，幾秒後更新");
+      setTimeout(loadLive, b.dataset.a === "check" ? 6000 : 0);
+    });
+    ul.appendChild(li);
+  }
+}
+async function addLive() {
+  const url = $("#lvUrl").value.trim();
+  if (!url) return toast("請輸入直播網址");
+  try {
+    await api("/api/live", {url, every_s: +$("#lvEvery").value, out: $("#lvOut").value.trim()});
+    $("#lvUrl").value = ""; toast("已新增，正在檢查是否開播"); setTimeout(loadLive, 500); setTimeout(loadLive, 8000);
+  } catch (e) { toast(e.message); }
+}
+setInterval(loadLive, 30000);
