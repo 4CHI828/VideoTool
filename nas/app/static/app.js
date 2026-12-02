@@ -582,9 +582,10 @@ async function openSettings() {
       <span class="pathpick"><input id="stPw" type="password" placeholder="輸入新密碼；留空按儲存＝取消密碼"><button id="stPwBtn">儲存</button></span></label>
     <label>同時下載數量<span class="pathpick"><input id="stMax" type="number" min="1" max="8" value="${s.max_downloads}"><button id="stMaxBtn">儲存</button></span></label>
     <label>錄影資料夾（新錄影完成後自動處理）<span class="pathpick"><input id="stWd" value="${esc(s.watch_dir || "")}" placeholder="選擇 NAS 上的資料夾（留空＝不處理）"><button id="stWdPick">…</button></span></label>
-    <label>自動處理方式<select id="stWa"><option value="" ${!s.watch_action ? "selected" : ""}>不處理</option><option value="split" ${s.watch_action === "split" ? "selected" : ""}>每隔幾分鐘自動分割</option><option value="upload" ${s.watch_action === "upload" ? "selected" : ""}>自動上傳 YouTube（公開，依主播名稱加入播放清單，成功後移到「已上傳」）</option></select>
+    <label>自動處理方式<select id="stWa"><option value="" ${!s.watch_action ? "selected" : ""}>不處理</option><option value="split" ${s.watch_action === "split" ? "selected" : ""}>每隔幾分鐘自動分割</option><option value="upload" ${s.watch_action === "upload" ? "selected" : ""}>自動上傳 YouTube（同一場的片段先合併；公開；依主播名稱加入播放清單；成功後移到「已上傳」）</option></select>
       <span class="fhint">自動上傳前要先在「上傳」分頁登入 YouTube。錄影檔 3 分鐘沒再變大才算錄完。</span></label>
-    <label>分割長度（分鐘）<input id="stWm" type="number" min="1" max="600" value="${s.watch_min || 30}"></label>
+    <label id="stWgBox" class="${s.watch_action === "upload" ? "" : "hidden"}">直播結束判定（分鐘）<input id="stWg" type="number" min="1" max="720" value="${s.watch_gap || 30}"><span class="fhint">同一個主播資料夾這麼久沒有新錄影，就當作這場直播結束，把這場的片段合併成一支再上傳</span></label>
+    <label id="stWmBox" class="${s.watch_action === "split" ? "" : "hidden"}">分割長度（分鐘）<input id="stWm" type="number" min="1" max="600" value="${s.watch_min || 30}"><span class="fhint">每個新錄影切成每段幾分鐘</span></label>
     <div class="row"><button id="stWBtn">儲存錄影設定</button></div>
     <label>cookies.txt（需要登入的影片用）：${s.cookies ? "已上傳（" + esc(s.cookies_sites.join("、")) + "）" : "還沒上傳"}
       <span class="pathpick"><input type="file" id="stCk" accept=".txt"><button id="stCkDel">刪除</button></span>
@@ -597,8 +598,9 @@ async function openSettings() {
   $("#stPwBtn").onclick = async () => { await api("/api/settings", {password: $("#stPw").value}); toast($("#stPw").value ? "已設定密碼" : "已取消密碼"); closeModal(); };
   $("#stMaxBtn").onclick = async () => { await api("/api/settings", {max_downloads: +$("#stMax").value}); toast("已儲存"); };
   $("#stWdPick").onclick = async () => { const d = await browse({mode: "folder", title: "選擇錄影資料夾"}); if (d) $("#stWd").value = d; };
+  $("#stWa").onchange = () => { $("#stWmBox").classList.toggle("hidden", $("#stWa").value !== "split"); $("#stWgBox").classList.toggle("hidden", $("#stWa").value !== "upload"); };
   $("#stWBtn").onclick = async () => {
-    const r = await api("/api/settings", {watch_dir: $("#stWd").value.trim(), watch_action: $("#stWa").value, watch_min: +$("#stWm").value});
+    const r = await api("/api/settings", {watch_dir: $("#stWd").value.trim(), watch_action: $("#stWa").value, watch_min: +$("#stWm").value, watch_gap: +$("#stWg").value});
     toast(r.baseline != null ? `已儲存。資料夾裡現有的 ${r.baseline} 個錄影檔不會處理，只處理之後新錄的` : "已儲存錄影設定", 6000);
   };
   $("#stCk").onchange = async e => { const t = await e.target.files[0].text(); await api("/api/cookies", {text: t}); toast("已上傳 cookies.txt"); openSettings(); };

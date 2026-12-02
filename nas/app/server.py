@@ -886,6 +886,8 @@ class H(BaseHTTPRequestHandler):
                     kw["watch_action"] = b["watch_action"] if b["watch_action"] in ("", "split", "upload") else ""
                 if "watch_min" in b:
                     kw["watch_min"] = max(1, min(600, int(b["watch_min"] or 30)))
+                if "watch_gap" in b:
+                    kw["watch_gap"] = max(1, min(720, int(b["watch_gap"] or 30)))
                 old = settings()
                 new_wd = kw.get("watch_dir", old.get("watch_dir", ""))
                 new_act = kw.get("watch_action", old.get("watch_action", ""))
@@ -945,7 +947,7 @@ class H(BaseHTTPRequestHandler):
         ck = CONF / "cookies.txt"
         return {"password": bool(s.get("pw_hash")), "max_downloads": s.get("max_downloads", 3),
                 "watch_dir": s.get("watch_dir", ""), "watch_action": s.get("watch_action", ""),
-                "watch_min": s.get("watch_min", 30),
+                "watch_min": s.get("watch_min", 30), "watch_gap": s.get("watch_gap", 30),
                 "cookies": ck.is_file(), "cookies_sites": sorted({l.split("\t")[0].lstrip(".").split(".")[-2]
                                                                   for l in ck.read_text("utf-8", "replace").splitlines()
                                                                   if l.count("\t") >= 6 and not l.startswith("#")
@@ -1241,13 +1243,15 @@ def watch_scan():
         _watch_seen.clear()
         return
     minutes = max(1, int(st.get("watch_min") or 30))
+    gap = max(1, int(st.get("watch_gap") or 30)) * 60      # 同一個主播多久沒新檔就算這場直播結束
     done = watch_done_set()
     now = time.time()
+    groups = {}                                            # 主播資料夾 → [(檔案, 是否已錄完, 修改時間)]
     for f in Path(wd).rglob("*"):
         if not f.is_file() or f.suffix.lower() not in VIDEO_EXT:
             continue
-        if any(p.endswith("_分割") or p == "已上傳" for p in f.parts):   # 自己切出來的、已上傳的不再處理
-            continue
+        if any(p.endswith("_分割") or p == "已上傳" for p in f.parts) or f.stem.endswith("_合併"):
+            continue                                       # 自己切出來的、合併出來的、已上傳的不再處理
         key = str(f)
         if key in done:
             continue
@@ -1258,21 +1262,44 @@ def watch_scan():
         prev = _watch_seen.get(key)
         if not prev or prev[0] != size:
             _watch_seen[key] = (size, now)
-            continue
-        # 大小 3 分鐘沒變，而且最後修改也超過 3 分鐘，才當作錄完了
-        if now - prev[1] >= 180 and now - mtime >= 180 and size > 0:
-            watch_mark(key)
-            _watch_seen.pop(key, None)
-            if action == "upload":
-                sp = {"path": key, "targets": ["yt"], "title": f.stem, "desc": "", "tags": "",
-                      "privacy": st.get("watch_privacy", "public"), "playlist": "", "playlist_auto": True,
-                      "watch_root": wd, "move_done": wd, "language": "zh-TW", "tid": 21, "folder": "VideoTool"}
-                new_job("upload", f"自動上傳 YouTube：{f.name}", sp)
-                log("錄影自動上傳：", key)
-            else:
+            stable = False
+        else:
+            # 大小 3 分鐘沒變，而且最後修改也超過 3 分鐘，才當作錄完了
+            stable = now - prev[1] >= 180 and now - mtime >= 180 and size > 0
+        if action == "split":
+            if stable:
+                watch_mark(key)
+                _watch_seen.pop(key, None)
                 args = ["split", key, "--every", f"{minutes}:00"]
                 new_job("vt", f"自動分割：{f.name}（每 {minutes} 分鐘）", {"args": args})
                 log("錄影自動分割：", key)
+        else:
+            # 分組：同一個資料夾＋同一個主播（bililive-go 檔名是「[時間][主播][標題]」），不同主播放同一個資料夾也不會合在一起
+            tags = re.findall(r"\[([^\]]+)\]", f.stem)
+            host = tags[1] if len(tags) >= 3 else ""
+            groups.setdefault((str(f.parent), host), []).append((f, stable, mtime))
+    # 自動上傳：同一個主播資料夾的片段都錄完，而且最後一個檔案已經過了 gap 沒有新檔，才算這場直播結束
+    for folder, items in groups.items():
+        if not all(ok for _, ok, _ in items):
+            continue
+        if now - max(m for _, _, m in items) < gap:
+            continue
+        parts = [str(f) for f, _, _ in sorted(items, key=lambda x: (x[2], x[0].name))]
+        for p in parts:
+            watch_mark(p)
+            _watch_seen.pop(p, None)
+        first = Path(parts[0])
+        sp = {"path": parts[0], "targets": ["yt"], "title": first.stem, "desc": "", "tags": "",
+              "privacy": st.get("watch_privacy", "public"), "playlist": "", "playlist_auto": True,
+              "watch_root": wd, "move_done": wd, "language": "zh-TW", "tid": 21, "folder": "VideoTool"}
+        if len(parts) > 1:
+            sp["parts"] = parts
+            sp["path"] = str(first.with_name(first.stem + "_合併.mp4"))
+            title = f"自動合併 {len(parts)} 段並上傳 YouTube：{first.name}"
+        else:
+            title = f"自動上傳 YouTube：{first.name}"
+        new_job("upload", title, sp)
+        log("錄影自動上傳：", ", ".join(parts))
 
 
 def watch_loop():

@@ -25,6 +25,10 @@ def main():
         print(f"@@PROGRESS {pct:.1f} {sent} {speed:.0f} {eta:.0f} - {now - t0:.1f}", flush=True)
 
     path = spec["path"]
+    parts = spec.get("parts") or []
+    if parts:
+        if not merge_parts(parts, path):
+            sys.exit(1)
     if spec.get("playlist_auto") and "yt" in spec["targets"]:
         spec["playlist"] = auto_playlist(path, spec.get("watch_root", ""))
     title = spec.get("title") or os.path.splitext(os.path.basename(path))[0]
@@ -54,9 +58,41 @@ def main():
         except Exception as e:
             failed += 1
             print(f"✘ {tg} 上傳失敗：{str(e)[:300]}", flush=True)
-    if spec.get("move_done") and not failed and os.path.isfile(path):
-        move_done(path, spec["move_done"])
+    if spec.get("move_done") and not failed:
+        if parts:                                  # 原本的片段搬到「已上傳」，合併出來的暫存檔刪掉（不佔兩倍空間）
+            for p in parts:
+                if os.path.isfile(p):
+                    move_done(p, spec["move_done"])
+            try:
+                os.remove(path)
+                print(f"已刪除合併暫存檔：{os.path.basename(path)}", flush=True)
+            except OSError:
+                pass
+        elif os.path.isfile(path):
+            move_done(path, spec["move_done"])
     sys.exit(1 if failed == len(spec["targets"]) else 0)
+
+
+def merge_parts(parts, out):
+    """同一場直播被切成好幾個檔：依時間順序合併成一支（能不重新編碼就不重新編碼）"""
+    import subprocess
+    print(f"【合併】同一場直播有 {len(parts)} 個片段，先合併成一支：", flush=True)
+    for i, p in enumerate(parts, 1):
+        print(f"  {i}. {os.path.basename(p)}", flush=True)
+    env = dict(os.environ, VIDEOTOOL_PROGRESS="machine")
+    proc = subprocess.Popen([sys.executable, os.path.join(HERE, "video_tool.py"), "merge", "-o", out, *parts],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, bufsize=1)
+    for line in proc.stdout:
+        line = line.rstrip("\n")
+        if line.startswith("@@OUTPUT"):
+            continue
+        print(line, flush=True)
+    rc = proc.wait()
+    if rc != 0 or not os.path.isfile(out):
+        print("✘ 合併失敗，這次不上傳；原本的片段都沒有動", flush=True)
+        return False
+    print(f"✔ 合併完成：{os.path.basename(out)}", flush=True)
+    return True
 
 
 def _norm(s):
