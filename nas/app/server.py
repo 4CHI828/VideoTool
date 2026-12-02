@@ -904,24 +904,21 @@ class H(BaseHTTPRequestHandler):
                         kw.update(pw_hash="", salt="")
                 if "max_downloads" in b:
                     kw["max_downloads"] = max(1, min(8, int(b["max_downloads"])))
-                if "watch_dir" in b:
-                    wd = (b["watch_dir"] or "").strip()
-                    if wd:
-                        safe(wd)                      # 只能是 DATA 資料夾裡的路徑
-                    kw["watch_dir"] = wd
-                if "watch_action" in b:
-                    kw["watch_action"] = b["watch_action"] if b["watch_action"] in ("", "split", "upload") else ""
-                if "watch_min" in b:
-                    kw["watch_min"] = max(1, min(600, int(b["watch_min"] or 30)))
-                if "watch_gap" in b:
-                    kw["watch_gap"] = max(1, min(720, int(b["watch_gap"] or 30)))
-                old = settings()
-                new_wd = kw.get("watch_dir", old.get("watch_dir", ""))
-                new_act = kw.get("watch_action", old.get("watch_action", ""))
-                if new_act and (new_act != old.get("watch_action") or new_wd != old.get("watch_dir")):
-                    base_n = watch_baseline(new_wd)
-                else:
-                    base_n = None
+                base_n = None
+                if "watches" in b:
+                    old_ws = {(str(Path(w["dir"])), w["action"]) for w in watch_list()}
+                    ws, base_n = [], 0
+                    for w in b["watches"] or []:
+                        d = (w.get("dir") or "").strip()
+                        act = w.get("action") if w.get("action") in ("split", "upload") else ""
+                        if not d or not act:
+                            continue
+                        d = str(safe(d))                  # 只能是 DATA 資料夾裡的路徑
+                        ws.append({"dir": d, "action": act, "min": max(1, min(600, int(w.get("min") or 30))),
+                                   "gap": max(1, min(720, int(w.get("gap") or 30)))})
+                        if (d, act) not in old_ws:        # 新加的資料夾：現有錄影當作已處理，只處理之後新錄的
+                            base_n += watch_baseline(d)
+                    kw["watches"] = ws
                 save_settings(**kw)
                 return self.ok({"settings": self.public_settings(), "baseline": base_n})
             if path == "/api/google/client":
@@ -973,8 +970,7 @@ class H(BaseHTTPRequestHandler):
         s = settings()
         ck = CONF / "cookies.txt"
         return {"password": bool(s.get("pw_hash")), "max_downloads": s.get("max_downloads", 3),
-                "watch_dir": s.get("watch_dir", ""), "watch_action": s.get("watch_action", ""),
-                "watch_min": s.get("watch_min", 30), "watch_gap": s.get("watch_gap", 30),
+                "watches": watch_list(s),
                 "cookies": ck.is_file(), "cookies_sites": sorted({l.split("\t")[0].lstrip(".").split(".")[-2]
                                                                   for l in ck.read_text("utf-8", "replace").splitlines()
                                                                   if l.count("\t") >= 6 and not l.startswith("#")
@@ -1356,25 +1352,47 @@ def watch_baseline(wd):
     return n
 
 
+def watch_list(st=None):
+    """所有要自動處理的資料夾。舊版只有一個（watch_dir），自動轉成清單"""
+    st = st or settings()
+    lst = st.get("watches")
+    if lst is None:
+        lst = []
+        if st.get("watch_dir") and st.get("watch_action"):
+            lst.append({"dir": st["watch_dir"], "action": st["watch_action"],
+                        "min": st.get("watch_min", 30), "gap": st.get("watch_gap", 30)})
+    return [w for w in lst if w.get("dir") and w.get("action") in ("split", "upload")]
+
+
 def watch_scan():
-    st = settings()
-    wd = (st.get("watch_dir") or "").strip()
-    action = st.get("watch_action") or ""
-    if not wd or not Path(wd).is_dir() or action not in ("split", "upload"):
+    ws = watch_list()
+    if not ws:
         _watch_seen.clear()
         return
-    minutes = max(1, int(st.get("watch_min") or 30))
-    gap = max(1, int(st.get("watch_gap") or 30)) * 60      # 同一個主播多久沒新檔就算這場直播結束
+    dirs = [str(Path(w["dir"])) for w in ws]
+    for w in ws:
+        if Path(w["dir"]).is_dir():
+            watch_scan_one(w, [d for d in dirs if d != str(Path(w["dir"]))])
+
+
+def watch_scan_one(w, others):
+    st = settings()
+    wd = str(Path(w["dir"]))
+    action = w["action"]
+    minutes = max(1, int(w.get("min") or 30))
+    gap = max(1, int(w.get("gap") or 30)) * 60             # 同一個主播多久沒新檔就算這場直播結束
+    # 子資料夾也另外設定了的話，交給那個設定處理（避免同一個檔案被處理兩次）
+    inner = [o for o in others if o.startswith(wd + os.sep)]
     done = watch_done_set()
     now = time.time()
-    groups = {}                                            # 主播資料夾 → [(檔案, 是否已錄完, 修改時間)]
+    groups = {}                                            # (資料夾, 主播) → [(檔案, 是否已錄完, 修改時間)]
     for f in Path(wd).rglob("*"):
         if not f.is_file() or f.suffix.lower() not in VIDEO_EXT:
             continue
         if any(p.endswith("_分割") or p == "已上傳" for p in f.parts) or f.stem.endswith("_合併"):
             continue                                       # 自己切出來的、合併出來的、已上傳的不再處理
         key = str(f)
-        if key in done:
+        if key in done or any(key.startswith(i + os.sep) for i in inner):
             continue
         try:
             size, mtime = f.stat().st_size, f.stat().st_mtime
@@ -1399,7 +1417,7 @@ def watch_scan():
             tags = re.findall(r"\[([^\]]+)\]", f.stem)
             host = tags[1] if len(tags) >= 3 else ""
             groups.setdefault((str(f.parent), host), []).append((f, stable, mtime))
-    # 自動上傳：同一個主播資料夾的片段都錄完，而且最後一個檔案已經過了 gap 沒有新檔，才算這場直播結束
+    # 自動上傳：同一個主播的片段都錄完，而且最後一個檔案已經過了 gap 沒有新檔，才算這場直播結束
     for folder, items in groups.items():
         if not all(ok for _, ok, _ in items):
             continue
@@ -1411,7 +1429,7 @@ def watch_scan():
             _watch_seen.pop(p, None)
         first = Path(parts[0])
         sp = {"path": parts[0], "targets": ["yt"], "title": first.stem, "desc": "", "tags": "",
-              "privacy": st.get("watch_privacy", "public"), "playlist": "", "playlist_auto": True,
+              "privacy": w.get("privacy") or st.get("watch_privacy", "public"), "playlist": "", "playlist_auto": True,
               "watch_root": wd, "move_done": wd, "language": "zh-TW", "tid": 21, "folder": "VideoTool"}
         if len(parts) > 1:
             sp["parts"] = parts

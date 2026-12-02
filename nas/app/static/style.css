@@ -108,3 +108,7 @@ video#sPreview{max-width:100%;max-height:340px;margin:6px 0;border-radius:6px;ba
 .links button.cp{font-size:13px;padding:4px 10px;border-radius:14px}
 .links a{text-decoration:none;font-size:16px}
 .tail .cp{color:var(--accent);cursor:pointer;text-decoration:underline dotted}
+.wrow{display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap}
+.wrow .pathpick{flex:1;min-width:260px}
+.wrow .wgap{display:flex !important;flex-direction:row !important;align-items:center;gap:4px;font-size:13px;white-space:nowrap;margin:0}
+.wrow .wgap input{width:64px}
