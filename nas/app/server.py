@@ -843,6 +843,15 @@ class H(BaseHTTPRequestHandler):
                 if b.get("name") not in nas_models():
                     return self.fail("沒有這個模型", 400)
                 return self.ok({"freed": we.delete_model(b["name"])})
+            if path == "/api/autoupload/act":
+                key = (b.get("folder") or "", b.get("hkey") or "")
+                act = b.get("act")
+                if act not in ("now", "skip") or not key[0]:
+                    return self.fail("參數不對", 400)
+                safe(key[0])
+                WATCH_FORCE[key] = act
+                threading.Thread(target=watch_scan, daemon=True).start()
+                return self.ok({})
             if path == "/api/live":
                 try:
                     c = live_add(b)
@@ -1420,6 +1429,7 @@ def render_tpl(tpl, parts, limit=100):
 STATS_FILE = CONF / "upload_stats.json"
 AUTO_HIST = CONF / "auto_history.json"
 WATCH_PENDING = {}                         # 自動上傳：等待中的直播（給狀態面板看）
+WATCH_FORCE = {}                           # 使用者按了「立即上傳」／「這場不上傳」：(資料夾, 主播) → "now" / "skip"
 
 
 def _jload(p, default):
@@ -1471,7 +1481,15 @@ def watch_list(st=None):
     return [w for w in lst if w.get("dir") and w.get("action") in ("split", "upload")]
 
 
+_scan_lock = threading.Lock()
+
+
 def watch_scan():
+    with _scan_lock:                       # 定時檢查和「立即上傳」按鈕不會同時跑（避免重複上傳）
+        _watch_scan()
+
+
+def _watch_scan():
     ws = watch_list()
     if not ws:
         _watch_seen.clear()
@@ -1530,9 +1548,18 @@ def watch_scan_one(w, others):
     for folder, items in groups.items():
         recording = not all(ok for _, ok, _ in items)
         left = gap - (now - max(m for _, _, m in items))
+        force = WATCH_FORCE.pop(folder, None)
+        if force == "skip":                                # 這場不上傳：片段記成已處理，不動檔案
+            for f, _, _ in items:
+                watch_mark(str(f))
+                _watch_seen.pop(str(f), None)
+            log("自動上傳：使用者略過", folder)
+            continue
+        if force == "now" and not recording:
+            left = 0                                       # 立即上傳：不用再等直播結束判定時間
         if recording or left > 0:
             WATCH_PENDING[(wd, folder[0], folder[1])] = {
-                "dir": wd, "folder": folder[0], "host": folder[1] or Path(folder[0]).name, "parts": len(items),
+                "dir": wd, "folder": folder[0], "hkey": folder[1], "host": folder[1] or Path(folder[0]).name, "parts": len(items),
                 "size": sum(f.stat().st_size for f, _, _ in items if f.exists()),
                 "recording": recording, "left": max(0, left), "gap": gap}
             continue

@@ -801,13 +801,24 @@ async function loadAutoUpload(full) {
   let h = "";
   if (!r.watches.length) h += `<div class="empty">還沒有設定自動上傳的資料夾</div>`;
   else if (!r.pending.length) h += `<div class="empty">目前沒有等待上傳的直播</div>`;
-  for (const p of r.pending) {
+  r.pending.forEach((p, i) => {
     h += `<div class="au-p"><b>${esc(p.host)}</b>　${p.parts} 個片段，${human(p.size)}　` + (p.recording
       ? `<span style="color:#e53935">● 還在錄影中</span>`
-      : `<span class="c-left">${fmtLeft(p.left)}後開始${p.parts > 1 ? "合併並" : ""}上傳</span>（${Math.round(p.gap / 60)} 分鐘沒有新錄影就當作直播結束）`) + `</div>`;
-  }
+      : `<span class="c-left">${fmtLeft(p.left)}後開始${p.parts > 1 ? "合併並" : ""}上傳</span>（${Math.round(p.gap / 60)} 分鐘沒有新錄影就當作直播結束）`)
+      + `<span class="au-act">${p.recording ? "" : `<button class="accent" data-au="now" data-i="${i}">⬆ 立即上傳</button>`}<button data-au="skip" data-i="${i}">這場不上傳</button></span></div>`;
+  });
   for (const q of r.retry) h += `<div class="au-p">⏳ ${esc(q.title)}：YouTube 額度用完，${new Date(q.at * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"})} 自動重試</div>`;
   box.innerHTML = h;
+  box.querySelectorAll("[data-au]").forEach(b => b.onclick = async () => {
+    const p = r.pending[+b.dataset.i], act = b.dataset.au;
+    if (act === "skip" && !confirm(`「${p.host}」這場（${p.parts} 個片段）不要自動上傳？檔案不會刪除，之後也不會再自動上傳這幾個片段。`)) return;
+    if (act === "now" && !confirm(`現在就${p.parts > 1 ? `合併 ${p.parts} 個片段並` : ""}上傳「${p.host}」這場？之後如果主播又開播，新的錄影會算成另一場。`)) return;
+    try {
+      await api("/api/autoupload/act", {folder: p.folder, hkey: p.hkey, act});
+      toast(act === "now" ? "已開始處理，馬上會出現在下方工作清單" : "已略過這場");
+      setTimeout(() => loadAutoUpload(false), 1500);
+    } catch (e) { toast(e.message); }
+  });
   $("#auHist").innerHTML = r.history.length ? `<div class="hint" style="margin-top:8px">最近自動上傳</div>` + r.history.map(x =>
     `<div class="au-h">${new Date(x.t * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"})}　${x.state === "done" ? "✔" : "✘"} ${esc(x.title.replace(/^自動(合併 \d+ 段並)?上傳 YouTube：/, ""))}　${(x.links || []).map(u => `<span class="cp" data-cp="${esc(u)}" title="點一下複製">${esc(u)}</span>`).join(" ")}${x.state !== "done" ? `<small class="hint">　${esc(x.status)}</small>` : ""}</div>`).join("") : "";
 }

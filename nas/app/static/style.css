@@ -116,3 +116,4 @@ video#sPreview{max-width:100%;max-height:340px;margin:6px 0;border-radius:6px;ba
 .au-p{padding:6px 10px;border:1px solid var(--line);border-radius:8px;margin:4px 0;font-size:14px}
 .au-h{font-size:13px;padding:3px 0;border-bottom:1px dashed var(--line)}
 .au-h .cp{color:var(--accent);cursor:pointer;text-decoration:underline dotted}
+.au-act{float:right;display:inline-flex;gap:6px}.au-act button{padding:2px 10px;font-size:13px}
