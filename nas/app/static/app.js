@@ -480,10 +480,18 @@ async function addSub() {
 setInterval(loadSubs, 30000);
 
 // ───────── 上傳 ─────────
-async function pickUploadFile() { const ps = await browse({mode: "file", kind: "video", title: "選擇要上傳的影片"}); if (ps) $("#uFile").value = ps; }
+async function pickUploadFile() {
+  const ps = await browse({mode: "files", kind: "video", title: "選擇要上傳的影片（可以多選）"});
+  if (ps && ps.length) {
+    const i = $("#uFile"); i.dataset.list = JSON.stringify(ps);
+    i.value = ps.length === 1 ? ps[0] : `${ps.length} 個檔案：${ps.map(base).join("、")}`;
+  }
+}
 async function startUpload() {
-  const file = $("#uFile").value.trim();
-  if (!file) return toast("請先選擇影片");
+  let files = [];
+  try { files = JSON.parse($("#uFile").dataset.list || "[]"); } catch (e) { files = []; }
+  if (!files.length && $("#uFile").value.trim().startsWith("/")) files = [$("#uFile").value.trim()];
+  if (!files.length) return toast("請先選擇影片");
   const targets = [$("#uYt").checked && "yt", $("#uDrive").checked && "drive", $("#uBili").checked && "bili"].filter(Boolean);
   if (!targets.length) return toast("請至少勾選一個上傳位置");
   const st = await api("/api/upload-status").catch(() => null);
@@ -495,10 +503,10 @@ async function startUpload() {
     if (need.length) return toast(`還沒登入 ${need.join("、")}，請先到下方「帳號登入」登入`);
   }
   try {
-    await api("/api/jobs", {type: "upload", file, targets, title: $("#uTitle").value.trim(), desc: $("#uDesc").value,
+    await api("/api/jobs", {type: "upload", files, targets, title: $("#uTitle").value.trim(), desc: $("#uDesc").value,
       tags: $("#uTags").value, privacy: $("#uPriv").value, playlist: $("#uPlaylist").value.trim(), language: $("#uLang").value,
       folder: $("#uFolder").value.trim(), tid: +$("#uTid").value});
-    toast("已加入工作：上傳"); jobsIntoView();
+    toast(files.length > 1 ? `已加入 ${files.length} 個上傳工作` : "已加入工作：上傳"); jobsIntoView();
   } catch (e) { toast(e.message); }
 }
 async function loadUploadAccounts() {
@@ -581,7 +589,6 @@ async function loadJobs() {
 }
 
 // ───────── 設定 ─────────
-let WS_DRAFT = null;               // 選資料夾時暫存「自動上傳資料夾」的編輯內容，選完回到設定不會不見
 async function openSettings() {
   const s = (await api("/api/info")).settings;
   const yt = await api("/api/ytdlp").catch(() => ({version: "?"}));
@@ -590,10 +597,7 @@ async function openSettings() {
     <label>登入密碼（目前${s.password ? "已設定" : "沒有設定，任何人都能使用"}）
       <span class="pathpick"><input id="stPw" type="password" placeholder="輸入新密碼；留空按儲存＝取消密碼"><button id="stPwBtn">儲存</button></span></label>
     <label>同時下載數量<span class="pathpick"><input id="stMax" type="number" min="1" max="8" value="${s.max_downloads}"><button id="stMaxBtn">儲存</button></span></label>
-    <label>自動上傳 YouTube 的資料夾（可以設定多個）
-      <span class="fhint">新錄影錄完後：同一場的片段先合併 → 上傳 YouTube（公開，語言中文（台灣），依主播名稱加入同名播放清單）→ 成功後移到該資料夾裡的「已上傳」。要先在「上傳」分頁登入 YouTube。</span></label>
-    <div id="stWList"></div>
-    <div class="row"><button id="stWAdd">＋ 新增資料夾</button><button class="accent" id="stWBtn">儲存資料夾設定</button></div>
+    <label>自動上傳 YouTube 的資料夾<span class="fhint">已移到「上傳」分頁</span></label>
     <label>cookies.txt（需要登入的影片用）：${s.cookies ? "已上傳（" + esc(s.cookies_sites.join("、")) + "）" : "還沒上傳"}
       <span class="pathpick"><input type="file" id="stCk" accept=".txt"><button id="stCkDel">刪除</button></span>
       <span class="fhint">在電腦瀏覽器登入網站後，用擴充功能（例如 Get cookies.txt LOCALLY）匯出 cookies.txt，再選擇上傳。</span></label>
@@ -604,32 +608,6 @@ async function openSettings() {
     <label>程式版本：${esc(INFO.version)}<span><button id="stUp">檢查程式更新</button></span></label></div>`);
   $("#stPwBtn").onclick = async () => { await api("/api/settings", {password: $("#stPw").value}); toast($("#stPw").value ? "已設定密碼" : "已取消密碼"); closeModal(); };
   $("#stMaxBtn").onclick = async () => { await api("/api/settings", {max_downloads: +$("#stMax").value}); toast("已儲存"); };
-  let WS = WS_DRAFT || (s.watches || []).filter(w => w.action === "upload").map(w => ({dir: w.dir, gap: w.gap || 30}));
-  const fromDraft = !!WS_DRAFT; WS_DRAFT = null;
-  const drawWS = () => {
-    $("#stWList").innerHTML = WS.length ? WS.map((w, i) => `<div class="wrow"><span class="pathpick"><input data-i="${i}" class="wdir" value="${esc(w.dir)}" placeholder="選擇資料夾"><button data-pick="${i}">…</button></span>
-      <label class="wgap">直播結束判定<input data-g="${i}" type="number" min="1" max="720" value="${w.gap}">分鐘</label><button data-del="${i}" title="移除這個資料夾">✕</button></div>`).join("")
-      : `<div class="empty">還沒有設定資料夾</div>`;
-    $("#stWList").querySelectorAll(".wdir").forEach(x => x.onchange = () => WS[+x.dataset.i].dir = x.value.trim());
-    $("#stWList").querySelectorAll("[data-g]").forEach(x => x.onchange = () => WS[+x.dataset.g].gap = +x.value || 30);
-    $("#stWList").querySelectorAll("[data-pick]").forEach(b => b.onclick = async () => {
-      const i = +b.dataset.pick;
-      const d = await browse({mode: "folder", title: "選擇要自動上傳的資料夾"});
-      if (d) WS[i].dir = d;
-      WS_DRAFT = WS; await openSettings();          // 選完（或取消）回到設定，按「儲存資料夾設定」才會生效
-    });
-    $("#stWList").querySelectorAll("[data-del]").forEach(b => b.onclick = () => { WS.splice(+b.dataset.del, 1); drawWS(); });
-  };
-  drawWS();
-  if (fromDraft) { $("#stWList").scrollIntoView({block: "center"}); $("#stWBtn").classList.add("pulse"); }
-  $("#stWAdd").onclick = () => { WS.push({dir: "", gap: 30}); drawWS(); };
-  $("#stWBtn").onclick = async () => {
-    const list = WS.filter(w => w.dir).map(w => ({dir: w.dir, action: "upload", gap: w.gap}));
-    try {
-      const r = await api("/api/settings", {watches: list});
-      toast(r.baseline ? `已儲存 ${list.length} 個資料夾。新加入資料夾裡現有的 ${r.baseline} 個錄影檔不會上傳，只上傳之後新錄的` : `已儲存 ${list.length} 個資料夾`, 7000);
-    } catch (e) { toast(e.message); }
-  };
   $("#stCk").onchange = async e => { const t = await e.target.files[0].text(); await api("/api/cookies", {text: t}); toast("已上傳 cookies.txt"); openSettings(); };
   $("#stCkDel").onclick = async () => { await api("/api/cookies", {text: ""}); toast("已刪除"); openSettings(); };
   $("#stGc").onchange = async e => {
@@ -806,3 +784,55 @@ async function addLive() {
   } catch (e) { toast(e.message); }
 }
 setInterval(loadLive, 30000);
+
+// ───────── 自動上傳（上傳分頁）─────────
+let AU_WS = null;
+function fmtLeft(sec) { sec = Math.max(0, Math.round(sec)); const m = Math.floor(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} 小時 ${m % 60} 分` : `${m} 分 ${sec % 60} 秒`; }
+async function loadAutoUpload(full) {
+  const box = $("#auPending"); if (!box) return;
+  const r = await api("/api/autoupload").catch(() => null); if (!r) return;
+  if (full || AU_WS === null) {
+    AU_WS = r.watches.filter(w => w.action === "upload").map(w => ({dir: w.dir, gap: w.gap || 30}));
+    drawAuWS();
+    $("#auTitle").value = r.tpl.title || ""; $("#auDesc").value = r.tpl.desc || "";
+    $("#auPrev").textContent = "範例：" + r.preview;
+  }
+  $("#uQuota").textContent = `今天已上傳 ${r.today} 支到 YouTube（YouTube 每天大約只能上傳 6 支，${new Date(r.reset_at * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"})} 重置）`;
+  let h = "";
+  if (!r.watches.length) h += `<div class="empty">還沒有設定自動上傳的資料夾</div>`;
+  else if (!r.pending.length) h += `<div class="empty">目前沒有等待上傳的直播</div>`;
+  for (const p of r.pending) {
+    h += `<div class="au-p"><b>${esc(p.host)}</b>　${p.parts} 個片段，${human(p.size)}　` + (p.recording
+      ? `<span style="color:#e53935">● 還在錄影中</span>`
+      : `<span class="c-left">${fmtLeft(p.left)}後開始${p.parts > 1 ? "合併並" : ""}上傳</span>（${Math.round(p.gap / 60)} 分鐘沒有新錄影就當作直播結束）`) + `</div>`;
+  }
+  for (const q of r.retry) h += `<div class="au-p">⏳ ${esc(q.title)}：YouTube 額度用完，${new Date(q.at * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"})} 自動重試</div>`;
+  box.innerHTML = h;
+  $("#auHist").innerHTML = r.history.length ? `<div class="hint" style="margin-top:8px">最近自動上傳</div>` + r.history.map(x =>
+    `<div class="au-h">${new Date(x.t * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"})}　${x.state === "done" ? "✔" : "✘"} ${esc(x.title.replace(/^自動(合併 \d+ 段並)?上傳 YouTube：/, ""))}　${(x.links || []).map(u => `<span class="cp" data-cp="${esc(u)}" title="點一下複製">${esc(u)}</span>`).join(" ")}${x.state !== "done" ? `<small class="hint">　${esc(x.status)}</small>` : ""}</div>`).join("") : "";
+}
+function drawAuWS() {
+  const el = $("#auWList");
+  el.innerHTML = AU_WS.length ? AU_WS.map((w, i) => `<div class="wrow"><span class="pathpick"><input data-i="${i}" class="wdir" value="${esc(w.dir)}" placeholder="選擇資料夾"><button data-pick="${i}">…</button></span>
+    <label class="wgap">直播結束判定<input data-g="${i}" type="number" min="1" max="720" value="${w.gap}">分鐘</label><button data-del="${i}" title="移除這個資料夾">✕</button></div>`).join("")
+    : `<div class="empty">還沒有設定資料夾</div>`;
+  el.querySelectorAll(".wdir").forEach(x => x.onchange = () => AU_WS[+x.dataset.i].dir = x.value.trim());
+  el.querySelectorAll("[data-g]").forEach(x => x.onchange = () => AU_WS[+x.dataset.g].gap = +x.value || 30);
+  el.querySelectorAll("[data-pick]").forEach(b => b.onclick = async () => {
+    const d = await browse({mode: "folder", title: "選擇要自動上傳的資料夾"}); if (d) { AU_WS[+b.dataset.pick].dir = d; drawAuWS(); } });
+  el.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { AU_WS.splice(+b.dataset.del, 1); drawAuWS(); });
+}
+document.addEventListener("DOMContentLoaded", () => {
+  if (!$("#auAdd")) return;
+  $("#auAdd").onclick = () => { AU_WS.push({dir: "", gap: 30}); drawAuWS(); };
+  $("#auSave").onclick = async () => {
+    const list = AU_WS.filter(w => w.dir).map(w => ({dir: w.dir, action: "upload", gap: w.gap}));
+    try {
+      const r = await api("/api/settings", {watches: list, up_tpl: {title: $("#auTitle").value.trim(), desc: $("#auDesc").value}});
+      toast(r.baseline ? `已儲存 ${list.length} 個資料夾。新加入資料夾裡現有的 ${r.baseline} 個錄影檔不會上傳，只上傳之後新錄的` : `已儲存（${list.length} 個資料夾）`, 7000);
+      loadAutoUpload(true);
+    } catch (e) { toast(e.message); }
+  };
+});
+document.addEventListener("click", e => { if (e.target.closest("#tabs button[data-tab=upload]")) loadAutoUpload(true); });
+setInterval(() => { if (!$("#tab-upload").classList.contains("hidden") && $("#tab-upload").offsetParent) loadAutoUpload(false); }, 15000);

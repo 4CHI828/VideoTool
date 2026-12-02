@@ -293,6 +293,9 @@ def run_job(j):
                 elif e == "cancelled":
                     err = {"cancelled": True}
                 continue
+            if line.startswith("@@QUOTA"):
+                j["_quota"] = True
+                continue
             if line.startswith("@@PROGRESS"):
                 f = line.split()
                 if len(f) >= 5:
@@ -316,6 +319,8 @@ def run_job(j):
                 continue
             if line.startswith("【") and j["status"] == "準備中…":
                 j["status"] = line.strip("【】")
+            if line.startswith("✔ YouTube 上傳完成"):
+                yt_count_add()
             if "完成" in line:                     # 上傳完成的網址：卡片上做成「點一下就複製」
                 for u in re.findall(r"https?://[^\s，。）)]+", line):
                     if u not in j.setdefault("links", []):
@@ -362,6 +367,14 @@ def run_job(j):
         avg = f"，平均磁碟速度 {human_speed(total_bytes / dur)}" if total_bytes >= 1 << 20 else ""
         j["status"] = (f"✔ 完成 {n} 個檔案" if n else "✔ 完成") + f"（用時 {used}{avg}）"
         add_log(j, f"耗時 {used}" + avg)
+    if j["state"] == "fail" and j.pop("_quota", False):
+        # YouTube 今天的額度用完：等額度重置後自動重試（不用手動按重試）
+        j["retry_at"] = yt_next_reset()
+        j["state"], j["pct"] = "wait", 0
+        j["status"] = "⏳ YouTube 今天的上傳額度用完，" + time.strftime("%m/%d %H:%M", time.localtime(j["retry_at"])) + " 自動重試"
+        add_log(j, j["status"])
+    elif j["kind"] == "upload" and j["spec"].get("playlist_auto"):
+        auto_hist_add(j)
     j["speed"] = j["eta"] = ""
     cancel.unlink(missing_ok=True)
     touch(j, True)
@@ -406,6 +419,8 @@ def scheduler():
             running = [JOBS[i] for i in ORDER if JOBS[i]["state"] == "run"]
             waiting = [JOBS[i] for i in ORDER if JOBS[i]["state"] == "wait"]
         for j in waiting:
+            if j.get("retry_at", 0) > time.time():
+                continue                     # 等 YouTube 額度重置
             if j["kind"] == "download":
                 if sum(1 for r in running if r["kind"] == "download") >= maxdl:
                     continue
@@ -529,15 +544,21 @@ def add_jobs(body):
                 args += ["--" + k, str(body[k])]
         return [new_job("vt", f"合併 {len(files)} 個影片：{Path(files[0]).name}", {"args": args})["id"]]
     if t == "upload":
-        src = str(safe(body["file"]))
+        files = body.get("files") or [body["file"]]
         targets = [x for x in (body.get("targets") or []) if x in ("yt", "drive", "bili")]
         if not targets:
             raise ValueError("請至少選一個上傳位置")
-        sp = {"path": src, "targets": targets, "title": body.get("title") or "", "desc": body.get("desc") or "",
-              "tags": body.get("tags") or "", "privacy": body.get("privacy") or "unlisted",
-              "playlist": body.get("playlist") or "", "tid": body.get("tid") or 21, "folder": body.get("folder") or "VideoTool",
-              "language": body.get("language", "zh-TW")}
-        return [new_job("upload", f"上傳 {Path(src).name} → {'、'.join({'yt': 'YouTube', 'drive': '雲端硬碟', 'bili': 'B 站'}[x] for x in targets)}", sp)["id"]]
+        ids = []
+        for fpath in files:                                 # 多個檔案：每個檔案一個上傳工作
+            src = str(safe(fpath))
+            sp = {"path": src, "targets": targets,
+                  "title": render_tpl(body.get("title") or "{檔名}", [src]),
+                  "desc": render_tpl(body.get("desc") or "", [src], 5000),
+                  "tags": body.get("tags") or "", "privacy": body.get("privacy") or "unlisted",
+                  "playlist": body.get("playlist") or "", "tid": body.get("tid") or 21, "folder": body.get("folder") or "VideoTool",
+                  "language": body.get("language", "zh-TW")}
+            ids.append(new_job("upload", f"上傳 {Path(src).name} → {'、'.join({'yt': 'YouTube', 'drive': '雲端硬碟', 'bili': 'B 站'}[x] for x in targets)}", sp)["id"])
+        return ids
     if t == "split":
         src = str(safe(body["file"]))
         how, val = body.get("how", "every"), (body.get("value") or "").replace("，", " ").replace(",", " ").split()
@@ -705,6 +726,17 @@ class H(BaseHTTPRequestHandler):
                 return self.ok({"yt": up.google_logged_in("yt"), "drive": up.google_logged_in("drive"),
                                 "google_client": bool(up.google_client()), "bili": up.bili_logged_in(),
                                 "bili_user": (up.bili_user() if up.bili_logged_in() else "")})
+            if path == "/api/autoupload":
+                st = settings()
+                today = _jload(STATS_FILE, {}).get(yt_day(), 0)
+                with _jlock:
+                    retry = [{"id": JOBS[i]["id"], "title": JOBS[i]["title"], "at": JOBS[i]["retry_at"]}
+                             for i in ORDER if JOBS[i]["state"] == "wait" and JOBS[i].get("retry_at")]
+                return self.ok({"watches": watch_list(st), "tpl": st.get("up_tpl") or {"title": "{檔名}", "desc": ""},
+                                "pending": sorted(WATCH_PENDING.values(), key=lambda x: x["left"]),
+                                "history": _jload(AUTO_HIST, [])[:20], "today": today, "retry": retry,
+                                "reset_at": yt_next_reset(), "preview": render_tpl((st.get("up_tpl") or {}).get("title") or "{檔名}",
+                                ["/data/recordings/抖音/静静在夏天/[2026-12-02 20-01-00][静静在夏天][真唱 进来可以加123].flv"])})
             if path == "/api/live":
                 return self.ok({"live": [dict(c, recording=bool(live_recording(c["url"]))) for c in live_load()]})
             if path == "/api/subs":
@@ -919,6 +951,9 @@ class H(BaseHTTPRequestHandler):
                         if (d, act) not in old_ws:        # 新加的資料夾：現有錄影當作已處理，只處理之後新錄的
                             base_n += watch_baseline(d)
                     kw["watches"] = ws
+                if "up_tpl" in b:
+                    t = b["up_tpl"] or {}
+                    kw["up_tpl"] = {"title": (t.get("title") or "")[:200], "desc": (t.get("desc") or "")[:5000]}
                 save_settings(**kw)
                 return self.ok({"settings": self.public_settings(), "baseline": base_n})
             if path == "/api/google/client":
@@ -1352,6 +1387,78 @@ def watch_baseline(wd):
     return n
 
 
+def name_parts(path):
+    """從檔名取出 主播／直播標題／日期時間（bililive-go 和直播錄影的檔名：[2026-12-02 20-01-00][主播][標題]）"""
+    stem = Path(path).stem
+    tags = re.findall(r"\[([^\]]+)\]", stem)
+    host = tags[1] if len(tags) >= 3 else Path(path).parent.name
+    live_title = tags[2] if len(tags) >= 3 else ""
+    m = re.search(r"(\d{4})-(\d{2})-(\d{2})[ _T](\d{2})[-_:](\d{2})", stem)
+    if m:
+        date, clock = f"{m[1]}-{m[2]}-{m[3]}", f"{m[4]}:{m[5]}"
+    else:
+        try:
+            t = time.localtime(os.path.getmtime(path))
+        except OSError:
+            t = time.localtime()
+        date, clock = time.strftime("%Y-%m-%d", t), time.strftime("%H:%M", t)
+    return {"檔名": stem, "主播": host, "標題": live_title, "日期": date, "時間": clock}
+
+
+def render_tpl(tpl, parts, limit=100):
+    """標題／說明範本：{檔名} {主播} {標題} {日期} {時間} {片段數}"""
+    if not tpl:
+        return ""
+    v = name_parts(parts[0])
+    v["片段數"] = str(len(parts))
+    out = re.sub(r"\{(檔名|主播|標題|日期|時間|片段數)\}", lambda m: v.get(m[1], ""), tpl)
+    out = out.replace("<", "＜").replace(">", "＞").strip()      # YouTube 標題不能有 < >
+    return out[:limit].strip() or v["檔名"][:limit]
+
+
+# ───────── 上傳額度、自動上傳紀錄 ─────────
+STATS_FILE = CONF / "upload_stats.json"
+AUTO_HIST = CONF / "auto_history.json"
+WATCH_PENDING = {}                         # 自動上傳：等待中的直播（給狀態面板看）
+
+
+def _jload(p, default):
+    try:
+        return json.loads(p.read_text("utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def _jsave(p, data):
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), "utf-8")
+    os.replace(tmp, p)
+
+
+def yt_day():
+    """YouTube 額度每天在太平洋時間午夜重置（台灣下午 3～4 點）：用 UTC 08:00 當作一天的分界"""
+    return time.strftime("%Y-%m-%d", time.gmtime(time.time() - 8 * 3600))
+
+
+def yt_count_add():
+    s = _jload(STATS_FILE, {})
+    s[yt_day()] = s.get(yt_day(), 0) + 1
+    _jsave(STATS_FILE, {k: v for k, v in s.items() if k >= time.strftime("%Y-%m-%d", time.gmtime(time.time() - 40 * 86400))})
+
+
+def yt_next_reset():
+    now = time.time()
+    t = (int((now - 8 * 3600) // 86400) + 1) * 86400 + 8 * 3600 + 600     # 下一個 UTC 08:10
+    return t
+
+
+def auto_hist_add(j):
+    h = _jload(AUTO_HIST, [])
+    h.insert(0, {"t": time.time(), "title": j["title"], "state": j["state"], "status": j["status"],
+                 "links": j.get("links", []), "parts": len(j["spec"].get("parts") or [1])})
+    _jsave(AUTO_HIST, h[:50])
+
+
 def watch_list(st=None):
     """所有要自動處理的資料夾。舊版只有一個（watch_dir），自動轉成清單"""
     st = st or settings()
@@ -1418,17 +1525,25 @@ def watch_scan_one(w, others):
             host = tags[1] if len(tags) >= 3 else ""
             groups.setdefault((str(f.parent), host), []).append((f, stable, mtime))
     # 自動上傳：同一個主播的片段都錄完，而且最後一個檔案已經過了 gap 沒有新檔，才算這場直播結束
+    for k in [k for k in WATCH_PENDING if k[0] == wd]:
+        WATCH_PENDING.pop(k, None)
     for folder, items in groups.items():
-        if not all(ok for _, ok, _ in items):
-            continue
-        if now - max(m for _, _, m in items) < gap:
+        recording = not all(ok for _, ok, _ in items)
+        left = gap - (now - max(m for _, _, m in items))
+        if recording or left > 0:
+            WATCH_PENDING[(wd, folder[0], folder[1])] = {
+                "dir": wd, "folder": folder[0], "host": folder[1] or Path(folder[0]).name, "parts": len(items),
+                "size": sum(f.stat().st_size for f, _, _ in items if f.exists()),
+                "recording": recording, "left": max(0, left), "gap": gap}
             continue
         parts = [str(f) for f, _, _ in sorted(items, key=lambda x: (x[2], x[0].name))]
         for p in parts:
             watch_mark(p)
             _watch_seen.pop(p, None)
         first = Path(parts[0])
-        sp = {"path": parts[0], "targets": ["yt"], "title": first.stem, "desc": "", "tags": "",
+        tpl = st.get("up_tpl") or {}
+        sp = {"path": parts[0], "targets": ["yt"], "title": render_tpl(tpl.get("title") or "{檔名}", parts),
+              "desc": render_tpl(tpl.get("desc") or "", parts, 5000), "tags": "",
               "privacy": w.get("privacy") or st.get("watch_privacy", "public"), "playlist": "", "playlist_auto": True,
               "watch_root": wd, "move_done": wd, "language": "zh-TW", "tid": 21, "folder": "VideoTool"}
         if len(parts) > 1:

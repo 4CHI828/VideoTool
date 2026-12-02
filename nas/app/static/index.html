@@ -120,10 +120,10 @@
 
   <section id="tab-upload" class="tab">
     <div class="grid">
-      <label class="full">要上傳的影片<span class="pathpick"><input id="uFile" placeholder="選擇 NAS 上的影片"><button onclick="pickUploadFile()">…</button></span></label>
-      <label>標題<input id="uTitle" placeholder="留空＝使用檔名"></label>
+      <label class="full">要上傳的影片（可以選多個，每個各自上傳）<span class="pathpick"><input id="uFile" readonly placeholder="按右邊選擇 NAS 上的影片" data-list="[]"><button onclick="pickUploadFile()">選擇…</button></span></label>
+      <label>標題<input id="uTitle" placeholder="留空＝檔名；可用 {主播} {日期} {時間} {標題}"></label>
       <label>標籤（用逗號分開）<input id="uTags"></label>
-      <label class="full">說明<textarea id="uDesc" rows="3"></textarea></label>
+      <label class="full">說明<textarea id="uDesc" rows="3" placeholder="可用 {主播} {日期} {時間} {標題} {檔名}"></textarea></label>
       <label>YouTube 影片語言<select id="uLang"><option value="zh-TW" selected>中文（台灣）</option><option value="zh-HK">中文（香港）</option><option value="zh-CN">中文（中國）</option><option value="yue">粵語</option><option value="en">英文</option><option value="ja">日文</option><option value="ko">韓文</option><option value="">不指定</option></select></label>
       <label>YouTube 隱私<select id="uPriv"><option value="unlisted">不公開（有連結的人可看）</option><option value="public">公開</option><option value="private">私人</option></select></label>
       <label>YouTube 播放清單<span class="pathpick"><select id="uPlaylist"><option value="">不加入播放清單</option></select><button onclick="loadPlaylists(true)">重新讀取</button></span></label>
@@ -135,7 +135,21 @@
       <label class="chk"><input type="checkbox" id="uDrive"> Google 雲端硬碟</label>
       <label class="chk"><input type="checkbox" id="uBili"> B 站</label>
       <button class="accent big" onclick="startUpload()">↑ 開始上傳</button>
+      <span class="hint" id="uQuota"></span>
     </div>
+    <h3>自動上傳 YouTube（資料夾有新錄影就上傳）</h3>
+    <div class="hint">新錄影錄完後：同一場的片段先合併 → 上傳 YouTube（公開，語言中文（台灣），依主播名稱加入同名播放清單）→ 成功後移到該資料夾裡的「已上傳」。</div>
+    <div id="auWList"></div>
+    <div class="row"><button id="auAdd">＋ 新增資料夾</button></div>
+    <div class="grid">
+      <label>自動上傳的標題範本<input id="auTitle" placeholder="{檔名}"><span class="fhint" id="auPrev"></span></label>
+      <label>自動上傳的說明範本<textarea id="auDesc" rows="2" placeholder="例如：{主播} {日期} 直播回放（{標題}）"></textarea></label>
+    </div>
+    <div class="row"><button class="accent" id="auSave">儲存自動上傳設定</button>
+      <span class="hint">範本可用：{主播} {日期} {時間} {標題}（直播標題） {檔名} {片段數}</span></div>
+    <h3>自動上傳狀態</h3>
+    <div id="auPending"></div>
+    <div id="auHist"></div>
     <h3>帳號登入</h3>
     <div id="uAccounts"></div>
   </section>

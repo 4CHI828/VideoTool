@@ -57,7 +57,10 @@ def main():
             print(f"✘ {tg}：{e}", flush=True)
         except Exception as e:
             failed += 1
-            print(f"✘ {tg} 上傳失敗：{str(e)[:300]}", flush=True)
+            msg = str(e)
+            print(f"✘ {tg} 上傳失敗：{msg[:300]}", flush=True)
+            if tg == "yt" and ("每天上限" in msg or "上傳太多" in msg or "quotaExceeded" in msg or "uploadLimitExceeded" in msg):
+                print("@@QUOTA", flush=True)          # 網頁版會等額度重置後自動重試
     if spec.get("move_done") and not failed:
         if parts:                                  # 原本的片段搬到「已上傳」，合併出來的暫存檔刪掉（不佔兩倍空間）
             for p in parts:
