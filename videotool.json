@@ -1,10 +1,10 @@
 {
-  "version": "2026-11-30 21:05",
+  "version": "2026-12-03 07:40",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "5ac726a9b371e51181be1fe21990b58bab9881ceb1cd90bc5b53f482a1b44b43",
-  "size": 13223556,
-  "notes": "分割影片預覽播放有聲音"
+  "sha256": "7c4644319f40d405898ae8ace16faf78ce7aab70a953af91ceda6744b1f69052",
+  "size": 13240951,
+  "notes": "自動上傳 YouTube（下載完成後、監看資料夾）"
 }
