@@ -104,3 +104,7 @@ video#sPreview{max-width:100%;max-height:340px;margin:6px 0;border-radius:6px;ba
 .grid label.wide{grid-column:span 2}
 .pathpick button{white-space:nowrap}
 .ghost.icon{font-size:20px;line-height:1;padding:4px 10px}
+.links{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.links button.cp{font-size:13px;padding:4px 10px;border-radius:14px}
+.links a{text-decoration:none;font-size:16px}
+.tail .cp{color:var(--accent);cursor:pointer;text-decoration:underline dotted}

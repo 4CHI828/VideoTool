@@ -7,6 +7,7 @@ import json
 import mimetypes
 import os
 import queue
+import re
 import secrets
 import shutil
 import signal
@@ -311,6 +312,11 @@ def run_job(j):
                 continue
             if line.startswith("【") and j["status"] == "準備中…":
                 j["status"] = line.strip("【】")
+            if "完成" in line:                     # 上傳完成的網址：卡片上做成「點一下就複製」
+                for u in re.findall(r"https?://[^\s，。）)]+", line):
+                    if u not in j.setdefault("links", []):
+                        j["links"].append(u)
+                        touch(j, True)
             add_log(j, line)
         rc = p.wait()
     except Exception as e:

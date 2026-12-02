@@ -409,7 +409,8 @@ function renderJob(j) {
     ${j.state === "run" ? `<div class="prog"><i style="width:${Math.max(2, j.pct)}%"></i></div>` : ""}
     <div class="s"><span>${esc(j.status)}</span>${prog}</div>
     ${j.state === "fail" && j.detail ? `<div class="hint">${esc(j.detail)}</div>` : ""}
-    <div class="tail">${(j.tail || []).map(x => `<div>${esc(x)}</div>`).join("")}</div>
+    ${(j.links || []).length ? `<div class="links">${j.links.map(u => `<button class="cp" data-cp="${esc(u)}" title="點一下複製網址">📋 ${esc(u)}</button><a href="${esc(u)}" target="_blank" rel="noopener" title="開啟">↗</a>`).join("")}</div>` : ""}
+    <div class="tail">${(j.tail || []).map(x => `<div>${linkify(x)}</div>`).join("")}</div>
     <div class="acts">${["wait", "run"].includes(j.state) ? `<button data-a="cancel">取消</button>` : `<button data-a="retry">重試</button><button data-a="remove">移除</button>`}
     <button data-a="log">紀錄</button>${outs}</div>`;
   el.querySelectorAll("button[data-a]").forEach(b => b.onclick = async () => {
@@ -545,7 +546,7 @@ async function showLog(id) {
   const js = await api(`/api/jobs/${id}`);
   const j = js.job;
   openModal(j.title, `${j.detail ? `<p><b>${esc(j.short)}</b>：${esc(j.detail)}</p>` : ""}<pre class="log" id="logPre">${esc(j.logs.join("\n"))}</pre>
-    <div class="row"><button onclick="navigator.clipboard.writeText(document.getElementById('logPre').textContent).then(()=>toast('已複製'))">複製</button></div>`);
+    <div class="row"><button onclick="copyText(document.getElementById('logPre').textContent)">複製</button></div>`);
   const pre = $("#logPre"); pre.scrollTop = pre.scrollHeight; pre.dataset.id = id;
 }
 function connectEvents() {
@@ -558,7 +559,7 @@ function connectEvents() {
     if (jj) {
       if (v.trim()) jj.tail = [...(jj.tail || []), v].slice(-6);
       const box = document.querySelector(`#job${id} .tail`);
-      if (box) box.innerHTML = jj.tail.map(x => `<div>${esc(x)}</div>`).join("");
+      if (box) box.innerHTML = jj.tail.map(x => `<div>${linkify(x)}</div>`).join("");
     }
     if (pre && pre.dataset.id == id) { const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20; pre.textContent += "\n" + v; if (atEnd) pre.scrollTop = pre.scrollHeight; }
   });
@@ -718,3 +719,27 @@ async function modelStatus(selId, force) {
   st.className = "mstat " + (m.installed ? "ok" : "no");
   st.textContent = m.installed ? `● 已下載（${human(m.size)}）` : `● 未下載（約 ${m.mb} MB，按「下載」或開始辨識時自動下載）`;
 }
+
+// ───────── 複製到剪貼簿（NAS 用 http 開時瀏覽器不給用 navigator.clipboard，改用舊方法）─────────
+function copyText(t, msg) {
+  const done = () => toast(msg || "已複製");
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(t).then(done, () => legacyCopy(t) && done());
+  } else if (legacyCopy(t)) done();
+  else prompt("請按 Ctrl+C 複製：", t);
+}
+function legacyCopy(t) {
+  const ta = document.createElement("textarea");
+  ta.value = t; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;top:-1000px;opacity:0";
+  document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, t.length);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+  ta.remove(); return ok;
+}
+function linkify(x) {
+  return esc(x).replace(/https?:\/\/[^\s，。）)<]+/g, u => `<span class="cp" data-cp="${u}" title="點一下複製網址">${u}</span>`);
+}
+document.addEventListener("click", e => {
+  const c = e.target.closest(".cp[data-cp]");
+  if (c) { e.preventDefault(); copyText(c.dataset.cp.replace(/&amp;/g, "&"), "已複製網址：" + c.dataset.cp.replace(/&amp;/g, "&")); }
+});
