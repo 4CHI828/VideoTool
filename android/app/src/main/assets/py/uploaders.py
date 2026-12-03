@@ -167,7 +167,7 @@ def google_logout():
             try:
                 Http.req("POST", "https://oauth2.googleapis.com/revoke",
                          urllib.parse.urlencode({"token": t["refresh_token"]}).encode(),
-                         {"Content-Type": "application/x-www-form-urlencoded"}, timeout=15)
+                         {"Content-Type": "application/x-www-form-urlencoded"}, timeout=30)
             except Exception:
                 pass
         _g_forget(part)
@@ -373,6 +373,12 @@ YT_LANGS = [("中文（台灣）", "zh-TW"), ("中文（香港）", "zh-HK"), ("
 _yt_new_lists = {}          # 剛建立的播放清單（YouTube 清單查詢會慢一點才看得到，避免重複建立）
 
 
+def _is_timeout(e):
+    import socket
+    txt = str(e).lower()
+    return isinstance(e, (socket.timeout, TimeoutError)) or "timed out" in txt or "timeout" in txt
+
+
 def youtube_playlists():
     """回傳自己頻道的播放清單 [(名稱, ID)]"""
     out, page = [], ""
@@ -380,7 +386,14 @@ def youtube_playlists():
         q = {"part": "snippet", "mine": "true", "maxResults": 50}
         if page:
             q["pageToken"] = page
-        st, _, body = _g_call("GET", "https://www.googleapis.com/youtube/v3/playlists?" + urllib.parse.urlencode(q))
+        for attempt in range(3):           # 網路逾時就再試（每次多等一點）
+            try:
+                st, _, body = _g_call("GET", "https://www.googleapis.com/youtube/v3/playlists?" + urllib.parse.urlencode(q))
+                break
+            except Exception as e:
+                if attempt == 2 or not _is_timeout(e):
+                    raise
+                time.sleep(3 * (attempt + 1))
         if st != 200:
             raise RuntimeError(google_error(st, body))
         js = Http.js(body)
@@ -514,7 +527,7 @@ def _tv_sign(params):
 def bili_qr_start():
     st, _, body = Http.req("POST", "https://passport.bilibili.com/x/passport-tv-login/qrcode/auth_code",
                            _tv_sign({"appkey": _TV_KEY, "local_id": "0", "ts": str(int(time.time()))}),
-                           {"Content-Type": "application/x-www-form-urlencoded"}, timeout=15)
+                           {"Content-Type": "application/x-www-form-urlencoded"}, timeout=30)
     js = Http.js(body)
     if js.get("code") != 0:
         raise RuntimeError(f"B 站產生 QR Code 失敗：{js.get('message') or st}")
@@ -526,7 +539,7 @@ def bili_qr_poll(auth_code):
     st, _, body = Http.req("POST", "https://passport.bilibili.com/x/passport-tv-login/qrcode/poll",
                            _tv_sign({"appkey": _TV_KEY, "auth_code": auth_code, "local_id": "0",
                                      "ts": str(int(time.time()))}),
-                           {"Content-Type": "application/x-www-form-urlencoded"}, timeout=15)
+                           {"Content-Type": "application/x-www-form-urlencoded"}, timeout=30)
     js = Http.js(body)
     c = js.get("code")
     if c == 0:
