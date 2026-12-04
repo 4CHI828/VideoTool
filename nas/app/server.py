@@ -169,9 +169,31 @@ def add_log(j, text):
     broadcast("log", {"id": j["id"], "v": text})
 
 
+def purge_old_jobs():
+    """依設定的保留天數，自動清掉太久以前結束的工作記錄（0＝不自動清除）"""
+    days = settings().get("job_keep_days", 30)
+    if not days:
+        return
+    limit = time.time() - days * 86400
+    with _jlock:
+        for i in [i for i in ORDER if JOBS[i]["state"] in ("done", "fail", "cancel")
+                  and 0 < (JOBS[i].get("ended") or JOBS[i].get("created") or 0) < limit]:
+            JOBS.pop(i, None)
+            ORDER.remove(i)
+            broadcast("remove", {"id": i})
+            _dirty[0] = True
+
+
 def save_jobs():
+    tick = 0
     while True:
         time.sleep(3)
+        tick += 1
+        if tick % 1200 == 1:                      # 啟動時和之後每小時檢查一次
+            try:
+                purge_old_jobs()
+            except Exception:
+                pass
         if not _dirty[0]:
             continue
         _dirty[0] = False
@@ -542,7 +564,10 @@ def add_jobs(body):
         for k in ("width", "height", "fps", "crf"):
             if body.get(k):
                 args += ["--" + k, str(body[k])]
-        return [new_job("vt", f"合併 {len(files)} 個影片：{Path(files[0]).name}", {"args": args})["id"]]
+        j = new_job("vt", f"合併 {len(files)} 個影片：{Path(files[0]).name}", {"args": args})
+        j["logs"].append(time.strftime("[%H:%M:%S] ") + "合併順序：")
+        j["logs"] += [f"  {n}. {Path(f).name}" for n, f in enumerate(files, 1)]
+        return [j["id"]]
     if t == "upload":
         files = body.get("files") or [body["file"]]
         targets = [x for x in (body.get("targets") or []) if x in ("yt", "drive", "bili")]
@@ -749,6 +774,25 @@ class H(BaseHTTPRequestHandler):
                 if not j:
                     return self.fail("找不到工作", 404)
                 return self.ok({"job": {**summary(j), "logs": j["logs"]}})
+            if path == "/api/joblog":
+                with _jlock:
+                    jobs = [JOBS[i] for i in ORDER]
+                if q.get("state"):
+                    jobs = [j for j in jobs if j["state"] == q["state"]]
+                lines = []
+                for j in jobs:
+                    t0 = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(j.get("created") or 0))
+                    lines.append(f"===== #{j['id']} {j['title']}  [{j['state']}]  {t0} =====")
+                    lines += j.get("logs", [])
+                    lines.append("")
+                body = "\n".join(lines).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote("工作記錄-" + time.strftime("%Y%m%d-%H%M") + ".txt"))
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if path == "/api/events":
                 return self.events()
             if path == "/api/update":
@@ -914,14 +958,36 @@ class H(BaseHTTPRequestHandler):
                     _dirty[0] = True
                     broadcast("remove", {"id": j["id"]})
                 return self.ok()
+            if path == "/api/probe":
+                out = []
+                for x in (b.get("files") or [])[:200]:
+                    try:
+                        fp = safe(x)
+                        st = fp.stat()
+                        d = {"path": str(fp), "size": st.st_size, "mtime": st.st_mtime}
+                        try:
+                            i = vt.probe(fp)
+                            d.update(dur=i["duration"], w=i["width"], h=i["height"], fps=i["fps"], vcodec=i["vcodec"],
+                                     acodec=i["acodec"] or "")
+                        except SystemExit:
+                            d["err"] = "讀不到影片資訊（檔案可能損壞）"
+                    except (OSError, PermissionError) as e:
+                        d = {"path": str(x), "err": str(e)}
+                    out.append(d)
+                return self.ok({"files": out})
             if path == "/api/jobs-clear":
+                scope = b.get("scope") or "finished"           # finished 完成+失敗+取消｜done｜fail｜all（不含進行中）
+                states = {"finished": ("done", "fail", "cancel"), "done": ("done",), "fail": ("fail", "cancel"),
+                          "all": ("done", "fail", "cancel")}.get(scope, ("done", "fail", "cancel"))
+                n = 0
                 with _jlock:
-                    for i in [i for i in ORDER if JOBS[i]["state"] in ("done", "fail", "cancel")]:
+                    for i in [i for i in ORDER if JOBS[i]["state"] in states]:
                         JOBS.pop(i, None)
                         ORDER.remove(i)
                         broadcast("remove", {"id": i})
+                        n += 1
                 _dirty[0] = True
-                return self.ok()
+                return self.ok({"removed": n})
             if path == "/api/mkdir":
                 p = safe(b.get("path"))
                 p.mkdir(parents=True, exist_ok=True)
@@ -945,6 +1011,8 @@ class H(BaseHTTPRequestHandler):
                         kw.update(pw_hash="", salt="")
                 if "max_downloads" in b:
                     kw["max_downloads"] = max(1, min(8, int(b["max_downloads"])))
+                if "job_keep_days" in b:
+                    kw["job_keep_days"] = max(0, min(3650, int(b["job_keep_days"] or 0)))
                 base_n = None
                 if "watches" in b:
                     old_ws = {(str(Path(w["dir"])), w["action"]) for w in watch_list()}
@@ -1014,6 +1082,7 @@ class H(BaseHTTPRequestHandler):
         s = settings()
         ck = CONF / "cookies.txt"
         return {"password": bool(s.get("pw_hash")), "max_downloads": s.get("max_downloads", 3),
+                "job_keep_days": s.get("job_keep_days", 30),
                 "watches": watch_list(s),
                 "cookies": ck.is_file(), "cookies_sites": sorted({l.split("\t")[0].lstrip(".").split(".")[-2]
                                                                   for l in ck.read_text("utf-8", "replace").splitlines()

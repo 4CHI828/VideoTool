@@ -49,6 +49,24 @@ private val UPLOAD_TOOLS = linkedMapOf("upload" to "上傳影片", "account" to 
 val TOOL_NAMES: Map<String, String> = VIDEO_TOOLS + SUB_TOOLS + UPLOAD_TOOLS + ("model" to "下載模型") +
     ("glogin" to "登入 Google")
 
+/** 檔名自然排序：2 排在 10 前面 */
+private fun naturalCompare(a: String, b: String): Int {
+    val re = Regex("\\d+|\\D+")
+    val pa = re.findAll(a.lowercase()).map { it.value }.toList()
+    val pb = re.findAll(b.lowercase()).map { it.value }.toList()
+    for (i in 0 until minOf(pa.size, pb.size)) {
+        val x = pa[i]
+        val y = pb[i]
+        val c = if (x[0].isDigit() && y[0].isDigit()) {
+            val nx = x.trimStart('0')
+            val ny = y.trimStart('0')
+            if (nx.length != ny.length) nx.length - ny.length else nx.compareTo(ny)
+        } else x.compareTo(y)
+        if (c != 0) return c
+    }
+    return pa.size - pb.size
+}
+
 private fun displayName(ctx: Context, uri: Uri): String {
     try {
         ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
@@ -216,9 +234,17 @@ fun rememberToolStarter(): (String) -> Unit {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text((if (names.size > 1) "${i + 1}. " else "") + name, modifier = Modifier.weight(1f),
                                 maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                            if (tool == "merge" && i > 0) TextButton(onClick = {
-                                uris = uris.toMutableList().also { it[i - 1] = uris[i]; it[i] = uris[i - 1] }
-                            }) { Text("↑") }
+                            if (tool == "merge") {
+                                TextButton(enabled = i > 0, contentPadding = PaddingValues(horizontal = 6.dp), onClick = {
+                                    uris = uris.toMutableList().also { it[i - 1] = uris[i]; it[i] = uris[i - 1] }
+                                }) { Text("↑") }
+                                TextButton(enabled = i < uris.size - 1, contentPadding = PaddingValues(horizontal = 6.dp), onClick = {
+                                    uris = uris.toMutableList().also { it[i + 1] = uris[i]; it[i] = uris[i + 1] }
+                                }) { Text("↓") }
+                                TextButton(contentPadding = PaddingValues(horizontal = 6.dp), onClick = {
+                                    uris = uris.toMutableList().also { it.removeAt(i) }
+                                }) { Text("✕") }
+                            }
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -234,7 +260,15 @@ fun rememberToolStarter(): (String) -> Unit {
                             FilterChip(selected = exact, onClick = { exact = !exact }, label = { Text("精準切割（較慢）") })
                             Text("不勾選時很快、畫質不變，但起點可能早一兩秒。", style = MaterialTheme.typography.bodySmall)
                         }
-                        "merge" -> Text("由上到下依序合併，按 ↑ 調整順序。", style = MaterialTheme.typography.bodySmall)
+                        "merge" -> {
+                            Text("由上到下依序合併（上面編號就是合併順序），可用 ↑ ↓ 調整、✕ 移除。", style = MaterialTheme.typography.bodySmall)
+                            Row {
+                                TextButton(onClick = {
+                                    uris = uris.sortedWith(Comparator { a, b -> naturalCompare(displayName(ctx, Uri.parse(a)), displayName(ctx, Uri.parse(b))) })
+                                }) { Text("檔名排序") }
+                                TextButton(onClick = { uris = uris.reversed() }) { Text("反轉順序") }
+                            }
+                        }
                         "orient" -> {
                             Choices("轉成", listOf("wide" to "橫式 16:9", "tall" to "直式 9:16", "square" to "正方形"),
                                 target) { target = it }

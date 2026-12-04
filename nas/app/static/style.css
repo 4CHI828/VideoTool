@@ -117,3 +117,9 @@ video#sPreview{max-width:100%;max-height:340px;margin:6px 0;border-radius:6px;ba
 .au-h{font-size:13px;padding:3px 0;border-bottom:1px dashed var(--line)}
 .au-h .cp{color:var(--accent);cursor:pointer;text-decoration:underline dotted}
 .au-act{float:right;display:inline-flex;gap:6px}.au-act button{padding:2px 10px;font-size:13px}
+
+.filelist .seq{color:var(--accent,#1976d2)}
+.mmeta{color:#777}.mmeta .bad,.bad{color:#c62828}
+.mwarn{color:#e65100;margin-top:3px}
+.btnlink{padding:4px 10px;border:1px solid var(--line);border-radius:6px;text-decoration:none;color:inherit;font-size:13px}
+.hidden{display:none!important}

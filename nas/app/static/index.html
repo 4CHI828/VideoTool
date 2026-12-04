@@ -39,8 +39,12 @@
   <section id="tab-merge" class="tab">
     <div class="row"><h3>要合併的影片（由上到下依序）</h3>
       <button class="accent" onclick="pickMerge()">＋ 加入影片…</button>
+      <button onclick="sortMerge('name')" title="檔名裡的數字會照大小排（2 在 10 前面）">檔名排序</button>
+      <button onclick="sortMerge('time')">修改時間排序</button>
+      <button onclick="sortMerge('rev')">反轉順序</button>
       <button onclick="mergeFiles=[];renderMerge()">清空</button></div>
     <ol id="mergeList" class="filelist"></ol>
+    <div id="mergeSum" class="hint"></div>
     <div class="grid">
       <label>方式<select id="mMode">
         <option value="auto">自動（能不重新編碼就不重新編碼）</option>
@@ -171,7 +175,11 @@
 
 <section id="jobsPanel">
   <div class="row jobs-head"><h3>工作</h3><span id="jobsCount" class="hint"></span>
-    <button onclick="api('/api/jobs-clear',{})">清除已完成</button></div>
+    <select id="jFilter" onchange="applyJobFilter()"><option value="all">全部</option><option value="run">進行中／等待</option><option value="done">已完成</option><option value="fail">失敗／取消</option></select>
+    <input id="jSearch" placeholder="搜尋工作名稱…" oninput="applyJobFilter()" style="width:130px">
+    <button onclick="clearJobs('done')">清除已完成</button>
+    <button onclick="clearJobs('fail')">清除失敗</button>
+    <a class="btnlink" href="/api/joblog" title="把所有工作的訊息存成文字檔">匯出記錄</a></div>
   <div id="jobs"></div>
 </section>
 

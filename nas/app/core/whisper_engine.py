@@ -220,71 +220,112 @@ def _stop_requested():
     return bool(sf and os.path.exists(sf))
 
 
+def _why(e):
+    """把下載錯誤翻成看得懂的原因"""
+    import urllib.error, socket
+    if isinstance(e, urllib.error.HTTPError):
+        return {403: "被拒絕（403）", 404: "網址不存在（404）", 429: "太多人下載，被限速（429）"}.get(e.code, f"伺服器回應 {e.code}")
+    if isinstance(e, (socket.timeout, TimeoutError)):
+        return "連線逾時（網路太慢或中斷）"
+    if isinstance(e, urllib.error.URLError):
+        return f"連不上伺服器（{e.reason}）"
+    return str(e) or e.__class__.__name__
+
+
 def download(fname, mirrors, sha1=None, approx_mb=0, check=None):
-    """下載模型（有進度、可停止、驗證 SHA-1），回傳檔案路徑"""
+    """下載模型（有進度、可停止、可續傳、失敗自動重試、驗證 SHA-1），回傳檔案路徑"""
     dest_dir = writable_model_dir()
     dest = dest_dir / fname
     part = dest.with_suffix(dest.suffix + ".part")
     machine = os.environ.get("VIDEOTOOL_PROGRESS") == "machine"
+    need = int((approx_mb or 1) * 1.3 * 1024 * 1024)
+    try:
+        free = shutil.disk_usage(dest_dir).free
+        have = part.stat().st_size if part.exists() else 0
+        if free + have < need:
+            raise WhisperError(f"硬碟空間不夠：需要約 {vt.human_size(need)}，目前只剩 {vt.human_size(free)}。")
+    except OSError:
+        pass
     last_err = None
     for tmpl in mirrors:
         url = tmpl.format(f=fname)
         host = url.split("/")[2]
-        print(f"下載模型 {fname}（約 {approx_mb} MB，只需要下載一次）… 來源：{host}" if approx_mb
-              else f"下載 {fname} … 來源：{host}", flush=True)
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "VideoTool-qq828"})
-            with urllib.request.urlopen(req, timeout=60) as r:
-                total = int(r.headers.get("Content-Length") or 0) or approx_mb * 1024 * 1024
-                got = 0
-                t0 = time.time()
-                last = 0
-                samples = [(t0, 0)]
-                with open(part, "wb") as f:
-                    while True:
-                        if _stop_requested():
-                            f.close()
-                            part.unlink(missing_ok=True)
-                            raise WhisperError("已停止下載。")
-                        b = r.read(1 << 20)
-                        if not b:
-                            break
-                        f.write(b)
-                        got += len(b)
-                        now = time.time()
-                        if now - last >= 0.5:
-                            last = now
-                            samples.append((now, got))
-                            while len(samples) > 2 and now - samples[0][0] > 4:
-                                samples.pop(0)
-                            spd = (got - samples[0][1]) / max(now - samples[0][0], 0.01)
-                            pct = min(got / total * 100, 99.9) if total else -1
-                            eta = (total - got) / spd if spd > 0 and total else -1
-                            if machine:
-                                print(f"@@PROGRESS {pct:.1f} {got} {spd:.0f} {eta:.0f} 下載中 0", flush=True)
-                            else:
-                                sys.stderr.write(f"\r  下載 {pct:5.1f}%  {vt.human_size(got)}  "
-                                                 f"{vt.human_size(spd)}/s   ")
-                if not machine:
-                    sys.stderr.write("\n")
-            if check and not check(part):
-                part.unlink(missing_ok=True)
-                raise WhisperError("下載的檔案不完整或格式不對，請再試一次。")
-            if sha1:
-                print("驗證檔案…", flush=True)
-                if sha1_of(part) != sha1:
+        for attempt in range(1, 4):                     # 每個來源最多試 3 次，續傳不會從頭來
+            got0 = part.stat().st_size if part.exists() else 0
+            print((f"下載模型 {fname}（約 {approx_mb} MB，只需要下載一次）" if approx_mb else f"下載 {fname}")
+                  + f"… 來源：{host}" + (f"（第 {attempt} 次）" if attempt > 1 else "")
+                  + (f"，從 {vt.human_size(got0)} 繼續" if got0 else ""), flush=True)
+            try:
+                hdr = {"User-Agent": "VideoTool-qq828"}
+                if got0:
+                    hdr["Range"] = f"bytes={got0}-"
+                req = urllib.request.Request(url, headers=hdr)
+                with urllib.request.urlopen(req, timeout=45) as r:
+                    resumed = got0 > 0 and r.status == 206
+                    if got0 and not resumed:            # 伺服器不支援續傳：從頭下載
+                        got0 = 0
+                    clen = int(r.headers.get("Content-Length") or 0)
+                    total = (clen + got0) if clen else approx_mb * 1024 * 1024
+                    got = got0
+                    t0 = time.time()
+                    last = 0
+                    samples = [(t0, got)]
+                    with open(part, "ab" if resumed else "wb") as f:
+                        while True:
+                            if _stop_requested():
+                                raise WhisperError("已停止下載。（下載到一半的檔案會保留，下次可以繼續）")
+                            b = r.read(1 << 20)
+                            if not b:
+                                break
+                            f.write(b)
+                            got += len(b)
+                            now = time.time()
+                            if now - last >= 0.5:
+                                last = now
+                                samples.append((now, got))
+                                while len(samples) > 2 and now - samples[0][0] > 4:
+                                    samples.pop(0)
+                                spd = (got - samples[0][1]) / max(now - samples[0][0], 0.01)
+                                pct = min(got / total * 100, 99.9) if total else -1
+                                eta = (total - got) / spd if spd > 0 and total else -1
+                                if machine:
+                                    print(f"@@PROGRESS {pct:.1f} {got} {spd:.0f} {eta:.0f} 下載中 0", flush=True)
+                                else:
+                                    sys.stderr.write(f"\r  下載 {pct:5.1f}%  {vt.human_size(got)}  "
+                                                     f"{vt.human_size(spd)}/s   ")
+                    if not machine:
+                        sys.stderr.write("\n")
+                if clen and got < total:
+                    raise OSError(f"只收到 {vt.human_size(got)}，少了 {vt.human_size(total - got)}")
+                if check and not check(part):
                     part.unlink(missing_ok=True)
-                    raise WhisperError("下載的模型檔驗證失敗（檔案不完整或被修改），請再試一次。")
-            os.replace(part, dest)
-            print(f"下載完成：{dest.name}", flush=True)
-            return dest
-        except WhisperError:
-            raise
-        except Exception as e:
-            last_err = e
-            part.unlink(missing_ok=True)
-            print(f"  從 {host} 下載失敗：{e}", flush=True)
+                    raise WhisperError("下載的檔案不完整或格式不對，請再試一次。")
+                if sha1:
+                    print("驗證檔案…", flush=True)
+                    if sha1_of(part) != sha1:
+                        part.unlink(missing_ok=True)
+                        raise WhisperError("下載的模型檔驗證失敗（檔案不完整或被修改），請再試一次。")
+                os.replace(part, dest)
+                print(f"下載完成：{dest.name}", flush=True)
+                return dest
+            except WhisperError:
+                raise
+            except Exception as e:
+                last_err = _why(e)
+                if getattr(e, "code", 0) in (403, 404):        # 這個來源沒有這個檔案，不用重試
+                    part.unlink(missing_ok=True)
+                    print(f"  從 {host} 下載失敗：{last_err}", flush=True)
+                    break
+                if getattr(e, "code", 0) == 416:               # 續傳位置不對：從頭來
+                    part.unlink(missing_ok=True)
+                print(f"  從 {host} 下載中斷：{last_err}" + ("，5 秒後重試…" if attempt < 3 else ""), flush=True)
+                if attempt < 3:
+                    for _ in range(5):
+                        if _stop_requested():
+                            raise WhisperError("已停止下載。（下載到一半的檔案會保留，下次可以繼續）")
+                        time.sleep(1)
     raise WhisperError(f"模型下載失敗：{last_err}\n"
+                       f"請確認 NAS／電腦可以連上網路後再按一次「下載」（會從中斷的地方繼續）。\n"
                        f"也可以手動下載 {fname}，放到「{dest_dir}」資料夾後再執行。")
 
 

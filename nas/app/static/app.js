@@ -170,25 +170,66 @@ async function pickFolder(id) { const p = await browse({mode: "folder", title: "
 async function pickSave(id) { const p = await browse({mode: "save", title: "輸出檔案存到", name: base($("#" + id).value)}); if (p) $("#" + id).value = p; }
 
 // ───────── 合併 ─────────
-async function pickMerge() { const ps = await browse({mode: "files", kind: "video", title: "選擇要合併的影片（可以多選）"}); if (ps && ps.length) { mergeFiles.push(...ps); renderMerge(); } }
+let MINFO = {};
+async function pickMerge() {
+  const ps = await browse({mode: "files", kind: "video", title: "選擇要合併的影片（可以多選）"});
+  if (ps && ps.length) { mergeFiles.push(...ps); renderMerge(); probeMerge(); }
+}
+async function probeMerge() {
+  const need = mergeFiles.filter(f => !MINFO[f]);
+  if (!need.length) return;
+  const r = await api("/api/probe", {files: need}).catch(() => null);
+  if (r) for (const d of r.files) MINFO[d.path] = d;
+  renderMerge();
+}
+const durTxt = s => { s = Math.round(s || 0); return s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+const mtimeTxt = t => { const d = new Date(t * 1000), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
+function sortMerge(how) {
+  const nat = (a, b) => base(a).localeCompare(base(b), "zh-Hant", {numeric: true, sensitivity: "base"});
+  if (how === "name") mergeFiles.sort(nat);
+  else if (how === "time") mergeFiles.sort((a, b) => ((MINFO[a] || {}).mtime || 0) - ((MINFO[b] || {}).mtime || 0) || nat(a, b));
+  else if (how === "rev") mergeFiles.reverse();
+  renderMerge();
+}
+function mergeWarnings() {
+  const w = [], infos = mergeFiles.map(f => MINFO[f]).filter(d => d && !d.err);
+  const bad = mergeFiles.filter(f => MINFO[f] && MINFO[f].err);
+  if (bad.length) w.push(`有 ${bad.length} 個檔案讀不到影片資訊：${bad.map(base).join("、")}`);
+  const dup = mergeFiles.filter((f, i) => mergeFiles.indexOf(f) !== i);
+  if (dup.length) w.push(`有重複加入的檔案：${[...new Set(dup)].map(base).join("、")}`);
+  if (new Set(infos.map(d => d.w + "x" + d.h)).size > 1) w.push("解析度不一樣，需要用「重新編碼」才能合併");
+  else if (new Set(infos.map(d => d.vcodec + "/" + d.acodec + "/" + d.fps)).size > 1) w.push("編碼或幀率不一樣，「快速」模式可能失敗，建議「自動」或「重新編碼」");
+  return w;
+}
 function renderMerge() {
   const ol = $("#mergeList"); ol.innerHTML = "";
-  if (!mergeFiles.length) { ol.innerHTML = `<div class="empty">按「＋ 加入影片…」選擇 NAS 上的影片</div>`; return; }
+  if (!mergeFiles.length) { ol.innerHTML = `<div class="empty">按「＋ 加入影片…」選擇 NAS 上的影片</div>`; $("#mergeSum").innerHTML = ""; return; }
+  let total = 0;
   mergeFiles.forEach((f, i) => {
-    const li = document.createElement("li");
-    li.innerHTML = `<span>${esc(base(f))}</span><button ${i ? "" : "disabled"}>↑</button><button ${i < mergeFiles.length - 1 ? "" : "disabled"}>↓</button><button>✕</button>`;
+    const d = MINFO[f], li = document.createElement("li");
+    if (d && d.dur) total += d.dur;
+    const meta = !d ? "讀取中…" : d.err ? `<b class="bad">${esc(d.err)}</b>` :
+      `${durTxt(d.dur)}｜${d.w}×${d.h}｜${human(d.size)}｜修改 ${mtimeTxt(d.mtime)}`;
+    li.innerHTML = `<span><b class="seq">${i + 1}.</b> ${esc(base(f))}<br><small class="mmeta">${meta}</small></span><button ${i ? "" : "disabled"}>↑</button><button ${i < mergeFiles.length - 1 ? "" : "disabled"}>↓</button><button>✕</button>`;
     const [up, dn, rm] = li.querySelectorAll("button");
     up.onclick = () => { [mergeFiles[i - 1], mergeFiles[i]] = [mergeFiles[i], mergeFiles[i - 1]]; renderMerge(); };
     dn.onclick = () => { [mergeFiles[i + 1], mergeFiles[i]] = [mergeFiles[i], mergeFiles[i + 1]]; renderMerge(); };
     rm.onclick = () => { mergeFiles.splice(i, 1); renderMerge(); };
     ol.appendChild(li);
   });
+  const w = mergeWarnings();
+  $("#mergeSum").innerHTML = `共 ${mergeFiles.length} 個影片，合併後約 ${durTxt(total)}` +
+    w.map(x => `<div class="mwarn">⚠ ${esc(x)}</div>`).join("");
 }
 async function startMerge() {
   if (mergeFiles.length < 2) return toast("至少要選兩個影片");
+  await probeMerge();
+  const w = mergeWarnings();
+  const list = mergeFiles.map((f, i) => `${i + 1}. ${base(f)}${MINFO[f] && MINFO[f].dur ? "（" + durTxt(MINFO[f].dur) + "）" : ""}`).join("\n");
+  if (!confirm(`請確認合併順序（由上到下）：\n\n${list}\n${w.length ? "\n⚠ " + w.join("\n⚠ ") + "\n" : ""}\n要開始合併嗎？`)) return;
   await api("/api/jobs", {type: "merge", files: mergeFiles, mode: $("#mMode").value, transition: $("#mTrans").value,
     tdur: $("#mTdur").value, output: $("#mOut").value.trim()});
-  toast("已加入工作：合併"); jobsIntoView();
+  toast("已加入工作：合併（順序已記錄在工作記錄裡）"); jobsIntoView();
 }
 
 // ───────── 分割 ─────────
@@ -320,8 +361,9 @@ function renderForm(formId, op) {
   el.querySelectorAll("[data-mdl]").forEach(b => b.onclick = async () => {
     const name = $("#" + b.dataset.id).value;
     if (b.dataset.mdl === "dl") {
+      if ([...JOBS.values()].some(j => ["run", "wait"].includes(j.state) && DL_JOBS.get(j.id) === name)) return toast("這個模型已經在下載了");
       const ids = await api("/api/jobs", {type: "op", op: "model_download", params: {model: name}}).catch(e => toast(e.message));
-      if (ids) { toast("已加入工作：下載模型，下載完成後這裡會顯示「已下載」"); jobsIntoView(); }
+      if (ids && ids.ids) { ids.ids.forEach(i => DL_JOBS.set(i, name)); toast("已加入工作：下載模型（中斷了再按一次「下載」會從中斷處繼續）"); jobsIntoView(); }
     } else {
       if (!confirm(`刪除模型「${name}」？之後要用時需要重新下載。`)) return;
       const r = await api("/api/models/delete", {name}).catch(e => toast(e.message));
@@ -386,6 +428,21 @@ async function startDownload() {
 }
 
 // ───────── 工作清單 ─────────
+function applyJobFilter() {
+  const f = $("#jFilter") ? $("#jFilter").value : "all", q = ($("#jSearch") ? $("#jSearch").value : "").trim().toLowerCase();
+  for (const j of JOBS.values()) {
+    const el = document.getElementById("job" + j.id); if (!el) continue;
+    const okS = f === "all" || (f === "run" ? ["run", "wait"].includes(j.state) : f === "done" ? j.state === "done" : ["fail", "cancel"].includes(j.state));
+    el.classList.toggle("hidden", !(okS && (!q || String(j.title).toLowerCase().includes(q))));
+  }
+}
+async function clearJobs(scope) {
+  const n = [...JOBS.values()].filter(j => scope === "done" ? j.state === "done" : ["fail", "cancel"].includes(j.state)).length;
+  if (!n) return toast(scope === "done" ? "沒有已完成的工作" : "沒有失敗的工作");
+  if (!confirm(`清除 ${n} 個${scope === "done" ? "已完成" : "失敗／取消"}的工作記錄？（不會刪除影片檔案）`)) return;
+  const r = await api("/api/jobs-clear", {scope}).catch(e => toast(e.message));
+  if (r) toast(`已清除 ${r.removed} 個`);
+}
 function jobsIntoView() { $("#jobsPanel").scrollIntoView({behavior: "smooth", block: "start"}); }
 function renderJob(j) {
   let el = document.getElementById("job" + j.id);
@@ -437,6 +494,11 @@ function renderJob(j) {
     if (mp) mp.innerHTML = ["wait", "run"].includes(j.state)
       ? `<div class="t">${esc(j.title)}</div>${j.state === "run" ? `<div class="prog"><i style="width:${Math.max(2, j.pct)}%"></i></div>` : ""}<div class="s"><span>${esc(j.status)}</span>${prog}</div>`
       : `<div class="s"><span>${esc(j.status)}</span></div>`;
+  }
+  applyJobFilter();
+  if (DL_JOBS.has(j.id)) {
+    const fin = !["run", "wait"].includes(j.state);
+    document.querySelectorAll(".mstat").forEach(x => modelStatus(x.id.replace(/_st$/, ""), fin ? true : false));
   }
   $("#jobsCount").textContent = `執行中 ${n.filter(x => x.state === "run").length}、等待 ${n.filter(x => x.state === "wait").length}、共 ${n.length} 個`;
 }
@@ -562,8 +624,14 @@ async function showLog(id) {
   const js = await api(`/api/jobs/${id}`);
   const j = js.job;
   openModal(j.title, `${j.detail ? `<p><b>${esc(j.short)}</b>：${esc(j.detail)}</p>` : ""}<pre class="log" id="logPre">${esc(j.logs.join("\n"))}</pre>
-    <div class="row"><button onclick="copyText(document.getElementById('logPre').textContent)">複製</button></div>`);
+    <div class="row"><button onclick="copyText(document.getElementById('logPre').textContent)">複製</button>
+    <button onclick="dlText(document.getElementById('logPre').textContent, ${JSON.stringify("工作記錄-" + id + ".txt").replace(/"/g, "&quot;")})">下載成文字檔</button></div>`);
   const pre = $("#logPre"); pre.scrollTop = pre.scrollHeight; pre.dataset.id = id;
+}
+function dlText(t, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([t], {type: "text/plain;charset=utf-8"})); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
 }
 function connectEvents() {
   const es = new EventSource("/api/events");
@@ -597,6 +665,8 @@ async function openSettings() {
     <label>登入密碼（目前${s.password ? "已設定" : "沒有設定，任何人都能使用"}）
       <span class="pathpick"><input id="stPw" type="password" placeholder="輸入新密碼；留空按儲存＝取消密碼"><button id="stPwBtn">儲存</button></span></label>
     <label>同時下載數量<span class="pathpick"><input id="stMax" type="number" min="1" max="8" value="${s.max_downloads}"><button id="stMaxBtn">儲存</button></span></label>
+    <label>工作記錄保留天數（0＝不自動清除）<span class="pathpick"><input id="stKeep" type="number" min="0" max="3650" value="${s.job_keep_days ?? 30}"><button id="stKeepBtn">儲存</button></span>
+      <span class="fhint">超過天數的「已完成／失敗」工作會自動清掉；進行中的不會動。</span></label>
     <label>自動上傳 YouTube 的資料夾<span class="fhint">已移到「上傳」分頁</span></label>
     <label>cookies.txt（需要登入的影片用）：${s.cookies ? "已上傳（" + esc(s.cookies_sites.join("、")) + "）" : "還沒上傳"}
       <span class="pathpick"><input type="file" id="stCk" accept=".txt"><button id="stCkDel">刪除</button></span>
@@ -607,6 +677,7 @@ async function openSettings() {
     <label>下載引擎（yt-dlp）：${esc(yt.version)}　<span class="fhint">每天自動更新</span><span><button id="stYt">立即更新下載引擎</button></span></label>
     <label>程式版本：${esc(INFO.version)}<span><button id="stUp">檢查程式更新</button></span></label></div>`);
   $("#stPwBtn").onclick = async () => { await api("/api/settings", {password: $("#stPw").value}); toast($("#stPw").value ? "已設定密碼" : "已取消密碼"); closeModal(); };
+  $("#stKeepBtn").onclick = async () => { await api("/api/settings", {job_keep_days: +$("#stKeep").value || 0}); toast("已儲存"); };
   $("#stMaxBtn").onclick = async () => { await api("/api/settings", {max_downloads: +$("#stMax").value}); toast("已儲存"); };
   $("#stCk").onchange = async e => { const t = await e.target.files[0].text(); await api("/api/cookies", {text: t}); toast("已上傳 cookies.txt"); openSettings(); };
   $("#stCkDel").onclick = async () => { await api("/api/cookies", {text: ""}); toast("已刪除"); openSettings(); };
@@ -722,12 +793,23 @@ async function loadPlaylists(manual) {
 
 // ───────── 語音辨識模型狀態 ─────────
 let MODELS_CACHE = null;
+const DL_JOBS = new Map();      // 工作編號 → 模型名稱（下載中的模型）
+function dlStatusLine(name) {
+  const j = [...JOBS.values()].filter(x => DL_JOBS.get(x.id) === name).sort((a, b) => b.id - a.id)[0];
+  if (!j) return "";
+  if (j.state === "run") return `⬇ 下載中 ${Math.round(j.pct || 0)}%${j.speed ? "　" + j.speed : ""}${j.eta ? "　剩餘 " + j.eta : ""}`;
+  if (j.state === "wait") return "⏳ 等待下載…";
+  if (j.state === "fail") return `✘ 下載失敗：${j.detail || j.short || ""}（再按一次「下載」會從中斷處繼續）`;
+  return "";
+}
 async function modelStatus(selId, force) {
   const st = $("#" + selId + "_st"); if (!st) return;
   if (!MODELS_CACHE || force !== false) MODELS_CACHE = await api("/api/models").then(r => r.models).catch(() => MODELS_CACHE || []);
   const m = MODELS_CACHE.find(x => x.name === $("#" + selId).value);
   if (!m) { st.textContent = ""; return; }
+  const dl = m.installed ? "" : dlStatusLine(m.name);
   st.className = "mstat " + (m.installed ? "ok" : "no");
+  if (dl) { st.textContent = dl; return; }
   st.textContent = m.installed ? `● 已下載（${human(m.size)}）` : `● 未下載（約 ${m.mb} MB，按「下載」或開始辨識時自動下載）`;
 }
 
