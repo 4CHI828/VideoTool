@@ -103,6 +103,40 @@ def update_ytdlp():
     return ytdlp_version()
 
 
+# ─────────── 通知（Telegram／Webhook） ───────────
+def notify_cfg():
+    return settings().get("notify") or {}
+
+
+def notify(text, kind="ok"):
+    """自動上傳成功／失敗等事件：傳到 Telegram 或 Webhook（Discord、ntfy 等）。kind：ok／fail／skip／warn"""
+    c = notify_cfg()
+    if kind in ("ok", "fail", "skip") and c.get("on_" + kind, kind != "skip") is False:
+        return
+    if not ((c.get("tg_token") and c.get("tg_chat")) or c.get("webhook")):
+        return
+    threading.Thread(target=_notify_send, args=(c, text), daemon=True).start()
+
+
+def _notify_send(c, text):
+    text = "【奇奇828 NAS】" + text
+    try:
+        if c.get("tg_token") and c.get("tg_chat"):
+            data = urllib.parse.urlencode({"chat_id": c["tg_chat"], "text": text[:4000]}).encode()
+            urllib.request.urlopen(urllib.request.Request(
+                f"https://api.telegram.org/bot{c['tg_token']}/sendMessage", data=data), timeout=20).read()
+        url = c.get("webhook") or ""
+        if url:
+            if "ntfy" in url:
+                req = urllib.request.Request(url, data=text.encode("utf-8"), headers={"Title": "VideoTool"})
+            else:
+                body = json.dumps({"content": text, "text": text}, ensure_ascii=False).encode("utf-8")
+                req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=20).read()
+    except Exception as e:
+        log("通知傳送失敗：", e)
+
+
 # ─────────── 檔案路徑（只能存取 /data 底下） ───────────
 def safe(path):
     p = Path(path or str(DATA))
@@ -184,6 +218,33 @@ def purge_old_jobs():
             _dirty[0] = True
 
 
+def purge_done_files():
+    """自動上傳的「已上傳」資料夾：超過保留天數的檔案自動刪除（0＝不刪）"""
+    st = settings()
+    days = st.get("done_keep_days", 0)
+    if not days:
+        return
+    limit = time.time() - days * 86400
+    for w in watch_list(st):
+        if w["action"] != "upload":
+            continue
+        root = Path(w["dir"]) / "已上傳"
+        if not root.is_dir():
+            continue
+        for f in list(root.rglob("*")):
+            try:
+                if f.is_file() and f.stat().st_mtime < limit:
+                    f.unlink()
+                    log("已上傳超過保留天數，已刪除：", str(f))
+            except OSError:
+                pass
+        for d in sorted((x for x in root.rglob("*") if x.is_dir()), reverse=True):
+            try:
+                d.rmdir()                                   # 空資料夾順便清掉
+            except OSError:
+                pass
+
+
 def save_jobs():
     tick = 0
     while True:
@@ -192,6 +253,7 @@ def save_jobs():
         if tick % 1200 == 1:                      # 啟動時和之後每小時檢查一次
             try:
                 purge_old_jobs()
+                purge_done_files()
             except Exception:
                 pass
         if not _dirty[0]:
@@ -217,10 +279,16 @@ def load_jobs():
         return
     _next[0] = d.get("next", 1)
     for j in d.get("jobs", []):
-        if j["state"] in ("run", "wait"):
-            j["state"], j["status"] = "fail", "✘ 伺服器重新啟動時中斷了"
-            j["short"] = "中斷"
-            j["detail"] = "NAS 網頁版重新啟動時這個工作還沒做完，請按「重試」。"
+        if j["state"] == "run":
+            if j.get("kind") in ("download", "upload", "vt", "expand") and j.get("restarts", 0) < 2:
+                # 伺服器重新啟動時被中斷的工作：自動重新開始（最多 2 次）
+                j.update(state="wait", status="等待中（重新啟動後自動重跑）", pct=0, speed="", eta="",
+                         restarts=j.get("restarts", 0) + 1, started=0)
+                j.setdefault("logs", []).append(time.strftime("[%H:%M:%S] ") + "── NAS 重新啟動，這個工作自動重新開始 ──")
+            else:
+                j["state"], j["status"] = "fail", "✘ 伺服器重新啟動時中斷了"
+                j["short"] = "中斷"
+                j["detail"] = "NAS 網頁版重新啟動時這個工作還沒做完，請按「重試」。"
         JOBS[j["id"]] = j
         ORDER.append(j["id"])
 
@@ -395,7 +463,15 @@ def run_job(j):
         j["state"], j["pct"] = "wait", 0
         j["status"] = "⏳ YouTube 今天的上傳額度用完，" + time.strftime("%m/%d %H:%M", time.localtime(j["retry_at"])) + " 自動重試"
         add_log(j, j["status"])
-    elif j["kind"] == "upload" and j["spec"].get("playlist_auto"):
+    elif (j["kind"] == "upload" and j["spec"].get("watch_root") and j["state"] == "fail"
+          and j.get("retries", 0) < 3 and not any(k in (j.get("detail", "") + j.get("status", "")) for k in ("登入", "憑證", "取消"))):
+        # 非額度的失敗（網路中斷、逾時等）：10、20、30 分鐘後自動重試，最多 3 次
+        j["retries"] = j.get("retries", 0) + 1
+        j["retry_at"] = time.time() + 600 * j["retries"]
+        j["state"], j["pct"] = "wait", 0
+        j["status"] = f"⏳ 上傳失敗，{time.strftime('%H:%M', time.localtime(j['retry_at']))} 自動重試（第 {j['retries']}/3 次）"
+        add_log(j, j["status"])
+    elif j["kind"] == "upload" and (j["spec"].get("playlist_auto") or j["spec"].get("watch_root")):
         auto_hist_add(j)
     j["speed"] = j["eta"] = ""
     cancel.unlink(missing_ok=True)
@@ -432,22 +508,58 @@ def expand_job(j):
     touch(j, True)
 
 
+_disk_warned = [0.0]
+
+
+def disk_info():
+    try:
+        u = shutil.disk_usage(DATA)
+        return {"free": u.free, "total": u.total, "min": int(float(settings().get("disk_min_gb", 2)) * 2 ** 30)}
+    except OSError:
+        return {"free": 0, "total": 0, "min": 0}
+
+
+def disk_low():
+    d = disk_info()
+    return d["min"] > 0 and 0 < d["free"] < d["min"]
+
+
 def scheduler():
     while True:
         WAKE.wait(2)
         WAKE.clear()
-        maxdl = int(settings().get("max_downloads", 3) or 3)
+        st = settings()
+        maxdl = int(st.get("max_downloads", 3) or 3)
         with _jlock:
             running = [JOBS[i] for i in ORDER if JOBS[i]["state"] == "run"]
             waiting = [JOBS[i] for i in ORDER if JOBS[i]["state"] == "wait"]
+        # 上傳排程：額度重置後要先傳最新的還是最舊的（設定在「上傳」分頁的自動上傳）；一次只傳一支
+        ups = [j for j in waiting if j["kind"] == "upload"]
+        if st.get("up_order") == "newest":
+            ups.sort(key=lambda j: j.get("created", 0), reverse=True)
+        waiting = [j for j in waiting if j["kind"] != "upload"] + ups
+        low = disk_low()
         for j in waiting:
             if j.get("retry_at", 0) > time.time():
                 continue                     # 等 YouTube 額度重置
+            if low and j["kind"] in ("download", "vt", "expand"):
+                # 硬碟快滿了：先不開始新的下載／轉檔，免得寫到一半失敗；清出空間後會自動繼續
+                if j["status"] != "⚠ 磁碟空間不足，暫停中":
+                    j["status"] = "⚠ 磁碟空間不足，暫停中"
+                    touch(j, True)
+                if time.time() - _disk_warned[0] > 3600:
+                    _disk_warned[0] = time.time()
+                    d = disk_info()
+                    notify(f"⚠ NAS 磁碟空間不足：剩 {vt.human_size(d['free'])}（低於 {vt.human_size(d['min'])}），下載與轉檔已暫停", "warn")
+                continue
             if j["kind"] == "download":
                 if sum(1 for r in running if r["kind"] == "download") >= maxdl:
                     continue
             elif j["kind"] in ("expand", "record"):
                 pass                                 # 直播錄影一開播就要錄，不排隊
+            elif j["kind"] == "upload":
+                if any(r["kind"] == "upload" for r in running):
+                    continue
             elif any(r["kind"] == "vt" for r in running):
                 continue                     # 轉檔很吃 CPU：一次做一個
             j["state"], j["status"], j["started"], j["pct"] = "run", "準備中…", time.time(), 0
@@ -757,7 +869,8 @@ class H(BaseHTTPRequestHandler):
                 with _jlock:
                     retry = [{"id": JOBS[i]["id"], "title": JOBS[i]["title"], "at": JOBS[i]["retry_at"]}
                              for i in ORDER if JOBS[i]["state"] == "wait" and JOBS[i].get("retry_at")]
-                return self.ok({"watches": watch_list(st), "tpl": st.get("up_tpl") or {"title": "{檔名}", "desc": ""},
+                return self.ok({"done_keep_days": st.get("done_keep_days", 0), "up_order": st.get("up_order", "oldest"),
+                                "disk_min_gb": st.get("disk_min_gb", 2), "watches": watch_list(st), "tpl": st.get("up_tpl") or {"title": "{檔名}", "desc": ""},
                                 "pending": sorted(WATCH_PENDING.values(), key=lambda x: x["left"]),
                                 "history": _jload(AUTO_HIST, [])[:20], "today": today, "retry": retry,
                                 "reset_at": yt_next_reset(), "preview": render_tpl((st.get("up_tpl") or {}).get("title") or "{檔名}",
@@ -774,6 +887,24 @@ class H(BaseHTTPRequestHandler):
                 if not j:
                     return self.fail("找不到工作", 404)
                 return self.ok({"job": {**summary(j), "logs": j["logs"]}})
+            if path == "/api/disk":
+                return self.ok(dict(disk_info(), low=disk_low()))
+            if path == "/api/notify":
+                c = dict(notify_cfg())
+                if c.get("tg_token"):
+                    c["tg_token"] = "●●●●" + c["tg_token"][-4:]
+                return self.ok({"cfg": c})
+            if path == "/api/config/export":
+                st = {k: v for k, v in settings().items() if k not in ("pw_hash", "salt")}
+                body = json.dumps({"kind": "videotool-nas-config", "version": VERSION, "settings": st,
+                                   "live": live_load(), "subs": subs_load()}, ensure_ascii=False, indent=1).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote("奇奇828-NAS設定-" + time.strftime("%Y%m%d") + ".json"))
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if path == "/api/joblog":
                 with _jlock:
                     jobs = [JOBS[i] for i in ORDER]
@@ -887,6 +1018,63 @@ class H(BaseHTTPRequestHandler):
                 if b.get("name") not in nas_models():
                     return self.fail("沒有這個模型", 400)
                 return self.ok({"freed": we.delete_model(b["name"])})
+            if path == "/api/notify":
+                old = notify_cfg()
+                c = {"webhook": (b.get("webhook") or "").strip(), "tg_chat": (b.get("tg_chat") or "").strip(),
+                     "on_ok": bool(b.get("on_ok", True)), "on_fail": bool(b.get("on_fail", True)),
+                     "on_skip": bool(b.get("on_skip", False))}
+                tok = (b.get("tg_token") or "").strip()
+                c["tg_token"] = old.get("tg_token", "") if tok.startswith("●") else tok
+                save_settings(notify=c)
+                return self.ok()
+            if path == "/api/notify/test":
+                c = notify_cfg()
+                if not ((c.get("tg_token") and c.get("tg_chat")) or c.get("webhook")):
+                    return self.fail("請先填 Telegram 或 Webhook 並儲存", 400)
+                _notify_send(c, "測試通知：設定成功 ✔")
+                return self.ok()
+            if path == "/api/config/import":
+                try:
+                    d = json.loads(b.get("text") or "")
+                except ValueError:
+                    return self.fail("這不是有效的設定檔", 400)
+                if d.get("kind") != "videotool-nas-config":
+                    return self.fail("這不是「奇奇828 NAS」匯出的設定檔", 400)
+                st = {k: v for k, v in (d.get("settings") or {}).items() if k not in ("pw_hash", "salt")}
+                save_settings(**st)                          # 登入密碼不會被覆蓋
+                if isinstance(d.get("live"), list):
+                    live_save(d["live"])
+                if isinstance(d.get("subs"), list):
+                    subs_save(d["subs"])
+                return self.ok({"n": len(st)})
+            if path == "/api/autoupload/preview":
+                d = (b.get("dir") or "").strip()
+                sample = None
+                try:
+                    root = safe(d) if d else None
+                    if root and root.is_dir():
+                        vids = [f for f in root.rglob("*") if f.is_file() and f.suffix.lower() in VIDEO_EXT
+                                and "已上傳" not in f.parts and not f.stem.endswith("_合併")]
+                        if vids:
+                            sample = str(max(vids, key=lambda f: f.stat().st_mtime))
+                except (PermissionError, OSError):
+                    pass
+                real = bool(sample)
+                sample = sample or "/data/recordings/抖音/静静在夏天/[2026-12-02 20-01-00][静静在夏天][真唱 进来可以加123].flv"
+                st = settings()
+                tpl = st.get("up_tpl") or {}
+                full_t = render_tpl(b.get("title") or tpl.get("title") or "{檔名}", [sample], 100000)
+                title = render_tpl(b.get("title") or tpl.get("title") or "{檔名}", [sample])
+                desc = render_tpl(b.get("desc") or tpl.get("desc") or "", [sample], 5000)
+                warn = []
+                if len(full_t) > 100:
+                    warn.append(f"標題有 {len(full_t)} 字，YouTube 上限 100 字，超過的會被截掉")
+                if len(b.get("desc") or tpl.get("desc") or "") > 5000:
+                    warn.append("說明超過 5000 字，超過的會被截掉")
+                left = max(0, 6 - _jload(STATS_FILE, {}).get(yt_day(), 0))
+                if left == 0:
+                    warn.append("YouTube 今天的上傳額度已用完，新的上傳會等額度重置後自動重試")
+                return self.ok({"title": title, "desc": desc, "warn": warn, "real": real, "name": Path(sample).name})
             if path == "/api/autoupload/act":
                 key = (b.get("folder") or "", b.get("hkey") or "")
                 act = b.get("act")
@@ -1011,6 +1199,12 @@ class H(BaseHTTPRequestHandler):
                         kw.update(pw_hash="", salt="")
                 if "max_downloads" in b:
                     kw["max_downloads"] = max(1, min(8, int(b["max_downloads"])))
+                if b.get("up_order") in ("oldest", "newest"):
+                    kw["up_order"] = b["up_order"]
+                if "disk_min_gb" in b:
+                    kw["disk_min_gb"] = max(0.0, min(500.0, float(b["disk_min_gb"] or 0)))
+                if "done_keep_days" in b:
+                    kw["done_keep_days"] = max(0, min(3650, int(b["done_keep_days"] or 0)))
                 if "job_keep_days" in b:
                     kw["job_keep_days"] = max(0, min(3650, int(b["job_keep_days"] or 0)))
                 base_n = None
@@ -1023,8 +1217,22 @@ class H(BaseHTTPRequestHandler):
                         if not d or not act:
                             continue
                         d = str(safe(d))                  # 只能是 DATA 資料夾裡的路徑
-                        ws.append({"dir": d, "action": act, "min": max(1, min(600, int(w.get("min") or 30))),
-                                   "gap": max(1, min(720, int(w.get("gap") or 30)))})
+                        ent = {"dir": d, "action": act, "min": max(1, min(600, int(w.get("min") or 30))),
+                               "gap": max(1, min(720, int(w.get("gap") or 30)))}
+                        if (w.get("title") or "").strip():          # 這個資料夾自己的範本（留空＝用共用範本）
+                            ent["title"] = w["title"].strip()[:200]
+                        if (w.get("desc") or "").strip():
+                            ent["desc"] = w["desc"][:5000]
+                        if w.get("privacy") in ("public", "unlisted", "private"):
+                            ent["privacy"] = w["privacy"]
+                        if (w.get("tags") or "").strip():
+                            ent["tags"] = w["tags"].strip()[:400]
+                        if (w.get("playlist") or "").strip():       # 指定播放清單（空白＝依主播名稱自動對應）
+                            ent["playlist"] = w["playlist"].strip()[:150]
+                        if w.get("subs"):
+                            ent["subs"] = True
+                        ent["minlen"] = max(0, min(600, int(w.get("minlen") if w.get("minlen") not in (None, "") else 3)))
+                        ws.append(ent)
                         if (d, act) not in old_ws:        # 新加的資料夾：現有錄影當作已處理，只處理之後新錄的
                             base_n += watch_baseline(d)
                     kw["watches"] = ws
@@ -1082,7 +1290,7 @@ class H(BaseHTTPRequestHandler):
         s = settings()
         ck = CONF / "cookies.txt"
         return {"password": bool(s.get("pw_hash")), "max_downloads": s.get("max_downloads", 3),
-                "job_keep_days": s.get("job_keep_days", 30),
+                "job_keep_days": s.get("job_keep_days", 30), "disk_min_gb": s.get("disk_min_gb", 2),
                 "watches": watch_list(s),
                 "cookies": ck.is_file(), "cookies_sites": sorted({l.split("\t")[0].lstrip(".").split(".")[-2]
                                                                   for l in ck.read_text("utf-8", "replace").splitlines()
@@ -1501,6 +1709,14 @@ WATCH_PENDING = {}                         # 自動上傳：等待中的直播�
 WATCH_FORCE = {}                           # 使用者按了「立即上傳」／「這場不上傳」：(資料夾, 主播) → "now" / "skip"
 
 
+def auto_hist_skip(name, secs, minlen):
+    notify(f"⏭ 錄影太短，沒有上傳：{name}（{secs} 秒，設定最短 {minlen} 分鐘）", "skip")
+    h = _jload(AUTO_HIST, [])
+    h.insert(0, {"t": time.time(), "state": "skip", "title": f"自動上傳 YouTube：{name}", "links": [],
+                 "status": f"太短（{secs} 秒，設定最短 {minlen} 分鐘），沒有上傳"})
+    _jsave(AUTO_HIST, h[:50])
+
+
 def _jload(p, default):
     try:
         return json.loads(p.read_text("utf-8"))
@@ -1532,6 +1748,11 @@ def yt_next_reset():
 
 
 def auto_hist_add(j):
+    name = re.sub(r"^自動(合併 \d+ 段並)?上傳 YouTube：", "", j["title"])
+    if j["state"] == "done":
+        notify(f"✔ 已上傳到 YouTube：{name}\n" + "\n".join(j.get("links", [])), "ok")
+    else:
+        notify(f"✘ 自動上傳失敗：{name}\n{j.get('status', '')}", "fail")
     h = _jload(AUTO_HIST, [])
     h.insert(0, {"t": time.time(), "title": j["title"], "state": j["state"], "status": j["status"],
                  "links": j.get("links", []), "parts": len(j["spec"].get("parts") or [1])})
@@ -1637,10 +1858,24 @@ def watch_scan_one(w, others):
             watch_mark(p)
             _watch_seen.pop(p, None)
         first = Path(parts[0])
+        minlen = int(w.get("minlen", 3) or 0)
+        if minlen:
+            total = 0.0
+            for p_ in parts:
+                try:
+                    total += vo.media_duration(p_) or 0
+                except Exception:
+                    pass
+            if 0 < total < minlen * 60:                    # 太短（開播又馬上斷線的小片段）：不上傳，檔案不動
+                log(f"自動上傳：{first.name} 只有 {int(total)} 秒，短於 {minlen} 分鐘，略過")
+                auto_hist_skip(first.name, int(total), minlen)
+                continue
         tpl = st.get("up_tpl") or {}
-        sp = {"path": parts[0], "targets": ["yt"], "title": render_tpl(tpl.get("title") or "{檔名}", parts),
-              "desc": render_tpl(tpl.get("desc") or "", parts, 5000), "tags": "",
-              "privacy": w.get("privacy") or st.get("watch_privacy", "public"), "playlist": "", "playlist_auto": True,
+        sp = {"path": parts[0], "targets": ["yt"],
+              "title": render_tpl(w.get("title") or tpl.get("title") or "{檔名}", parts),
+              "desc": render_tpl(w.get("desc") or tpl.get("desc") or "", parts, 5000), "tags": w.get("tags") or "",
+              "privacy": w.get("privacy") or st.get("watch_privacy", "public"), "playlist": w.get("playlist") or "",
+              "playlist_auto": not w.get("playlist"), "subs": bool(w.get("subs")),
               "watch_root": wd, "move_done": wd, "language": "zh-TW", "tid": 21, "folder": "VideoTool"}
         if len(parts) > 1:
             sp["parts"] = parts

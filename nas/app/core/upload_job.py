@@ -1,7 +1,9 @@
 """NAS 網頁版的上傳工作：讀一個 JSON 規格檔，依序上傳到 YouTube／Google 雲端硬碟／B 站。
 進度用和其他工作一樣的 @@PROGRESS 行輸出，網頁就能顯示分色進度。"""
+import glob
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -31,6 +33,7 @@ def main():
             sys.exit(1)
     if spec.get("playlist_auto") and "yt" in spec["targets"]:
         spec["playlist"] = auto_playlist(path, spec.get("watch_root", ""))
+    srt = make_subs(path) if spec.get("subs") and "yt" in spec["targets"] else None
     title = spec.get("title") or os.path.splitext(os.path.basename(path))[0]
     desc = spec.get("desc", "")
     tags = [t.strip() for t in (spec.get("tags") or "").replace("，", ",").split(",") if t.strip()]
@@ -41,7 +44,8 @@ def main():
                 print("【YouTube】上傳中…", flush=True)
                 r = U.youtube_upload(path, title, desc, tags, privacy=spec.get("privacy", "unlisted"),
                                      playlist=spec.get("playlist", ""), language=spec.get("language", "zh-TW"),
-                                     progress=prog, log=print)
+                                     progress=prog, log=print, subtitle=srt,
+                                     sub_lang=spec.get("language", "zh-TW") if srt else None)
                 print(f"✔ YouTube 上傳完成：{r}", flush=True)
             elif tg == "drive":
                 print("【雲端硬碟】上傳中…", flush=True)
@@ -61,6 +65,8 @@ def main():
             print(f"✘ {tg} 上傳失敗：{msg[:300]}", flush=True)
             if tg == "yt" and ("每天上限" in msg or "上傳太多" in msg or "quotaExceeded" in msg or "uploadLimitExceeded" in msg):
                 print("@@QUOTA", flush=True)          # 網頁版會等額度重置後自動重試
+    if srt and os.path.isfile(srt) and spec.get("move_done") and not failed:
+        move_done(srt, spec["move_done"])                 # 字幕檔跟著影片一起收進「已上傳」
     if spec.get("move_done") and not failed:
         if parts:                                  # 原本的片段搬到「已上傳」，合併出來的暫存檔刪掉（不佔兩倍空間）
             for p in parts:
@@ -74,6 +80,31 @@ def main():
         elif os.path.isfile(path):
             move_done(path, spec["move_done"])
     sys.exit(1 if failed == len(spec["targets"]) else 0)
+
+
+def make_subs(path):
+    """上傳前先用 NAS 上的語音辨識（SenseVoice／Qwen3）產生 SRT 字幕，找不到模型或失敗就不附字幕"""
+    try:
+        import whisper_engine as we
+        key = next((k for k, v in we.MODELS.items() if v.get("kind") == "sense_voice" and we.find_model(k)), None) \
+            or next((k for k, v in we.MODELS.items() if v.get("kind") == "qwen3" and we.find_model(k)), None)
+        if not key:
+            print("⚠ 還沒下載語音辨識模型（上傳頁的「語音轉字幕」→ 下載），這次不附字幕", flush=True)
+            return None
+        print("【字幕】先辨識語音產生字幕…", flush=True)
+        params = {"input": path, "language": "自動偵測", "model": key, "format": "SRT（最通用）"}
+        r = subprocess.run([sys.executable, os.path.join(HERE, "video_tool.py"), "op", "transcribe", "--json",
+                            json.dumps(params, ensure_ascii=False)], stdin=subprocess.DEVNULL)
+        base = os.path.splitext(path)[0]
+        found = sorted(glob.glob(glob.escape(base) + "*.srt"), key=os.path.getmtime, reverse=True)
+        if r.returncode != 0 or not found:
+            print("⚠ 字幕產生失敗，這次不附字幕（影片照常上傳）", flush=True)
+            return None
+        print(f"✔ 字幕完成：{os.path.basename(found[0])}", flush=True)
+        return found[0]
+    except Exception as e:
+        print(f"⚠ 字幕產生失敗：{e}，這次不附字幕", flush=True)
+        return None
 
 
 def merge_parts(parts, out):

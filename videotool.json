@@ -1,10 +1,10 @@
 {
-  "version": "2026-12-04 18:50",
+  "version": "2026-12-04 19:50",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "f9ad658d49f83ec6ff4a6324453b7f19a5791507a36ab9aecb173486deb2b2fe",
-  "size": 13248628,
-  "notes": "合併前確認順序、執行訊息記錄檔、模型下載可續傳"
+  "sha256": "09e6398680a5b5972fe842567d313dd9b15b3f69a98f78eac43f255d478c69af",
+  "size": 13260144,
+  "notes": "每個資料夾各自的自動上傳設定、自動重試、短錄影不上傳、保留天數、訊息加時間、分割音量、設定匯出匯入"
 }

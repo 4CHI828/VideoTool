@@ -410,7 +410,12 @@ def run(job, E):
         run_subs(E, tool, sources[0], out_dir, name, opts, extra)
         return
     if tool == "upload":
-        upload(E, sources[0], names[0], opts, extra)
+        if len(sources) > 1 and opts.get("merge"):          # 自動上傳：同一場直播的片段先合併再上傳
+            E.status("先合併片段…")
+            merged = merge(E, sources, out_dir, name, opts)
+            upload(E, merged, Path(names[0]).stem + "_合併.mp4", dict(opts, parts=len(sources)), extra)
+        else:
+            upload(E, sources[0], names[0], opts, extra)
         return
     if tool == "brand":
         brand(E, sources, out_dir, names, opts, extra)
@@ -472,7 +477,7 @@ def upload(E, src, name, opts, extra):
     m = re.search(r"(\d{4})-(\d{2})-(\d{2})[ _T](\d{2})[-_:](\d{2})", stem)
     vals = {"{檔名}": stem, "{主播}": tags[1] if len(tags) >= 3 else "", "{標題}": tags[2] if len(tags) >= 3 else "",
             "{日期}": f"{m[1]}-{m[2]}-{m[3]}" if m else time.strftime("%Y-%m-%d"),
-            "{時間}": f"{m[4]}:{m[5]}" if m else time.strftime("%H:%M")}
+            "{時間}": f"{m[4]}:{m[5]}" if m else time.strftime("%H:%M"), "{片段數}": str(opts.get("parts") or 1)}
 
     def fill(t):
         t = (t or "").replace("{章節}", chap)

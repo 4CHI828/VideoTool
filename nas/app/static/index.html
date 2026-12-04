@@ -23,6 +23,7 @@
   </div>
 </header>
 <div id="updateBar" class="bar hidden"></div>
+<div id="diskBar" class="bar hidden" style="background:#fff3e0;color:#e65100"></div>
 
 <nav id="tabs">
   <button data-tab="merge">合併影片</button>
@@ -149,6 +150,9 @@
       <label>自動上傳的標題範本<input id="auTitle" placeholder="{檔名}"><span class="fhint" id="auPrev"></span></label>
       <label>自動上傳的說明範本<textarea id="auDesc" rows="2" placeholder="例如：{主播} {日期} 直播回放（{標題}）"></textarea></label>
     </div>
+    <div class="row"><label>YouTube 額度重置後先傳
+      <select id="auOrder"><option value="oldest">最舊的（依錄影順序）</option><option value="newest">最新的</option></select></label></div>
+    <div class="row"><label>已上傳資料夾的檔案保留 <input id="auKeep" type="number" min="0" max="3650" value="0" style="width:70px"> 天後自動刪除（0＝不刪除，依檔案時間計算）</label></div>
     <div class="row"><button class="accent" id="auSave">儲存自動上傳設定</button>
       <span class="hint">範本可用：{主播} {日期} {時間} {標題}（直播標題） {檔名} {片段數}</span></div>
     <h3>自動上傳狀態</h3>

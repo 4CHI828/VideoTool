@@ -351,5 +351,8 @@ class DownloadService : Service() {
                 }
             }
         }
+        if (job.tool == "upload") {                 // 自動上傳：成功記下時間（之後可刪原檔）、失敗自動重試
+            if (r.done) AutoUpload.onUploaded(this, job) else if (!r.cancelled) AutoUpload.onFailed(this, job, r.short)
+        }
     }
 }

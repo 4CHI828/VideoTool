@@ -660,6 +660,7 @@ async function loadJobs() {
 async function openSettings() {
   const s = (await api("/api/info")).settings;
   const yt = await api("/api/ytdlp").catch(() => ({version: "?"}));
+  const nf = await api("/api/notify").then(r => r.cfg).catch(() => ({}));
   const gc = await api("/api/upload-status").then(x => ({ok: x.google_client})).catch(() => ({ok: false}));
   openModal("設定", `<div class="grid" style="grid-template-columns:1fr">
     <label>登入密碼（目前${s.password ? "已設定" : "沒有設定，任何人都能使用"}）
@@ -674,10 +675,33 @@ async function openSettings() {
     <label>Google 憑證檔（上傳 YouTube、雲端硬碟用）：${gc.ok ? "已設定" : "還沒設定"}
       <span class="pathpick"><input type="file" id="stGc" accept=".json"><button id="stGcDel">刪除</button></span>
       <span class="fhint">到 Google Cloud Console →「API 和服務」→「憑證」，建立「電視與受限輸入裝置」類型的 OAuth 用戶端，下載 JSON 後在這裡上傳。（需同時啟用 YouTube Data API v3 和 Google Drive API）</span></label>
+    <label>通知（上傳成功／失敗時傳到手機）
+      <span class="fhint">Telegram：和 @BotFather 建立機器人取得 token，再把機器人加進聊天後填 chat id。Webhook 可填 Discord、ntfy.sh 等網址。（LINE Notify 已經停止服務）</span>
+      <input id="nTok" placeholder="Telegram Bot token" value="${esc(nf.tg_token || "")}">
+      <input id="nChat" placeholder="Telegram chat id" value="${esc(nf.tg_chat || "")}">
+      <input id="nHook" placeholder="Webhook 網址（Discord／ntfy，可留空）" value="${esc(nf.webhook || "")}">
+      <span class="pathpick"><label class="chk"><input type="checkbox" id="nOk" ${nf.on_ok !== false ? "checked" : ""}> 成功</label>
+        <label class="chk"><input type="checkbox" id="nFail" ${nf.on_fail !== false ? "checked" : ""}> 失敗</label>
+        <label class="chk"><input type="checkbox" id="nSkip" ${nf.on_skip ? "checked" : ""}> 太短略過</label>
+        <button id="nSave">儲存</button><button id="nTest">傳測試通知</button></span></label>
+    <label>磁碟剩餘空間低於幾 GB 就暫停下載／轉檔並通知（0＝不檢查）
+      <span class="pathpick"><input id="stDisk" type="number" min="0" max="500" step="0.5" value="${s.disk_min_gb ?? 2}"><button id="stDiskBtn">儲存</button></span></label>
+    <label>設定備份（資料夾、範本、直播錄影、訂閱…；不含密碼、登入、cookies）
+      <span class="pathpick"><a class="btnlink" href="/api/config/export">匯出設定</a><input type="file" id="stImp" accept=".json"></span></label>
     <label>下載引擎（yt-dlp）：${esc(yt.version)}　<span class="fhint">每天自動更新</span><span><button id="stYt">立即更新下載引擎</button></span></label>
     <label>程式版本：${esc(INFO.version)}<span><button id="stUp">檢查程式更新</button></span></label></div>`);
   $("#stPwBtn").onclick = async () => { await api("/api/settings", {password: $("#stPw").value}); toast($("#stPw").value ? "已設定密碼" : "已取消密碼"); closeModal(); };
   $("#stKeepBtn").onclick = async () => { await api("/api/settings", {job_keep_days: +$("#stKeep").value || 0}); toast("已儲存"); };
+  $("#nSave").onclick = async () => {
+    await api("/api/notify", {tg_token: $("#nTok").value, tg_chat: $("#nChat").value, webhook: $("#nHook").value,
+      on_ok: $("#nOk").checked, on_fail: $("#nFail").checked, on_skip: $("#nSkip").checked}); toast("通知設定已儲存");
+  };
+  $("#nTest").onclick = async () => { try { await $("#nSave").onclick(); await api("/api/notify/test", {}); toast("已傳出測試通知，請看手機"); } catch (e) { toast(e.message); } };
+  $("#stDiskBtn").onclick = async () => { await api("/api/settings", {disk_min_gb: +$("#stDisk").value || 0}); toast("已儲存"); checkDisk(); };
+  $("#stImp").onchange = async e => {
+    try { const r = await api("/api/config/import", {text: await e.target.files[0].text()}); toast(`已還原 ${r.n} 項設定`); closeModal(); loadAutoUpload(true); }
+    catch (err) { toast(err.message); }
+  };
   $("#stMaxBtn").onclick = async () => { await api("/api/settings", {max_downloads: +$("#stMax").value}); toast("已儲存"); };
   $("#stCk").onchange = async e => { const t = await e.target.files[0].text(); await api("/api/cookies", {text: t}); toast("已上傳 cookies.txt"); openSettings(); };
   $("#stCkDel").onclick = async () => { await api("/api/cookies", {text: ""}); toast("已刪除"); openSettings(); };
@@ -874,7 +898,9 @@ async function loadAutoUpload(full) {
   const box = $("#auPending"); if (!box) return;
   const r = await api("/api/autoupload").catch(() => null); if (!r) return;
   if (full || AU_WS === null) {
-    AU_WS = r.watches.filter(w => w.action === "upload").map(w => ({dir: w.dir, gap: w.gap || 30}));
+    AU_WS = r.watches.filter(w => w.action === "upload").map(w => ({dir: w.dir, gap: w.gap || 30, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs}));
+    $("#auOrder").value = r.up_order || "oldest";
+    $("#auKeep").value = r.done_keep_days || 0;
     drawAuWS();
     $("#auTitle").value = r.tpl.title || ""; $("#auDesc").value = r.tpl.desc || "";
     $("#auPrev").textContent = "範例：" + r.preview;
@@ -902,26 +928,53 @@ async function loadAutoUpload(full) {
     } catch (e) { toast(e.message); }
   });
   $("#auHist").innerHTML = r.history.length ? `<div class="hint" style="margin-top:8px">最近自動上傳</div>` + r.history.map(x =>
-    `<div class="au-h">${new Date(x.t * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"})}　${x.state === "done" ? "✔" : "✘"} ${esc(x.title.replace(/^自動(合併 \d+ 段並)?上傳 YouTube：/, ""))}　${(x.links || []).map(u => `<span class="cp" data-cp="${esc(u)}" title="點一下複製">${esc(u)}</span>`).join(" ")}${x.state !== "done" ? `<small class="hint">　${esc(x.status)}</small>` : ""}</div>`).join("") : "";
+    `<div class="au-h">${new Date(x.t * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"})}　${x.state === "done" ? "✔" : x.state === "skip" ? "⏭" : "✘"} ${esc(x.title.replace(/^自動(合併 \d+ 段並)?上傳 YouTube：/, ""))}　${(x.links || []).map(u => `<span class="cp" data-cp="${esc(u)}" title="點一下複製">${esc(u)}</span>`).join(" ")}${x.state !== "done" ? `<small class="hint">　${esc(x.status)}</small>` : ""}</div>`).join("") : "";
+}
+const _auT = {};
+function auPreview(i) {
+  clearTimeout(_auT[i]);
+  _auT[i] = setTimeout(async () => {
+    const w = AU_WS[i], box = document.querySelector(`[data-pv="${i}"]`); if (!w || !box) return;
+    const r = await api("/api/autoupload/preview", {dir: w.dir, title: w.title || $("#auTitle").value.trim(), desc: w.desc || $("#auDesc").value}).catch(() => null);
+    if (!r) return;
+    box.innerHTML = `<div class="hint">預覽（${r.real ? "用這個資料夾最新的錄影" : "範例檔名"}：${esc(r.name)}）</div><div><b>標題：</b>${esc(r.title)}</div>${r.desc ? `<div style="white-space:pre-wrap"><b>說明：</b>${esc(r.desc)}</div>` : ""}` + r.warn.map(x => `<div class="mwarn">⚠ ${esc(x)}</div>`).join("");
+  }, 400);
 }
 function drawAuWS() {
   const el = $("#auWList");
   el.innerHTML = AU_WS.length ? AU_WS.map((w, i) => `<div class="wrow"><span class="pathpick"><input data-i="${i}" class="wdir" value="${esc(w.dir)}" placeholder="選擇資料夾"><button data-pick="${i}">…</button></span>
-    <label class="wgap">直播結束判定<input data-g="${i}" type="number" min="1" max="720" value="${w.gap}">分鐘</label><button data-del="${i}" title="移除這個資料夾">✕</button></div>`).join("")
+    <label class="wgap">直播結束判定<input data-g="${i}" type="number" min="1" max="720" value="${w.gap}">分鐘</label><button data-del="${i}" title="移除這個資料夾">✕</button>
+    <details class="wtpl"${w.title || w.desc || w.privacy || w.tags || w.playlist ? " open" : ""}><summary>這個資料夾自己的設定${w.title || w.desc || w.privacy || w.tags || w.playlist ? "（已設定）" : "（留空＝用共用設定）"}</summary>
+      <input data-t="${i}" value="${esc(w.title || "")}" placeholder="標題範本，例如 【{主播}】{日期} 直播" style="width:100%">
+      <textarea data-d="${i}" rows="3" placeholder="說明範本（可用 {檔名} {主播} {標題} {日期} {時間} {片段數}）" style="width:100%">${esc(w.desc || "")}</textarea>
+      <div class="wopts"><label>隱私<select data-p="${i}"><option value="">預設（公開）</option><option value="public"${w.privacy === "public" ? " selected" : ""}>公開</option><option value="unlisted"${w.privacy === "unlisted" ? " selected" : ""}>不公開（有連結的人）</option><option value="private"${w.privacy === "private" ? " selected" : ""}>私人</option></select></label>
+        <label>標籤<input data-tg="${i}" value="${esc(w.tags || "")}" placeholder="用逗號分開"></label>
+        <label>播放清單<input data-pl="${i}" value="${esc(w.playlist || "")}" placeholder="留空＝依主播名稱自動對應"></label>
+        <label class="chk"><input data-sb="${i}" type="checkbox"${w.subs ? " checked" : ""}> 上傳前先自動產生字幕（要先在「語音轉字幕」下載模型）</label>
+        <label>短於<input data-ml="${i}" type="number" min="0" max="600" value="${w.minlen ?? 3}" style="width:60px">分鐘不上傳（0＝都上傳）</label></div>
+      <div class="wprev" data-pv="${i}"></div></details></div>`).join("")
     : `<div class="empty">還沒有設定資料夾</div>`;
   el.querySelectorAll(".wdir").forEach(x => x.onchange = () => AU_WS[+x.dataset.i].dir = x.value.trim());
   el.querySelectorAll("[data-g]").forEach(x => x.onchange = () => AU_WS[+x.dataset.g].gap = +x.value || 30);
+  el.querySelectorAll("[data-t]").forEach(x => x.oninput = () => { AU_WS[+x.dataset.t].title = x.value; auPreview(+x.dataset.t); });
+  el.querySelectorAll("[data-d]").forEach(x => x.oninput = () => { AU_WS[+x.dataset.d].desc = x.value; auPreview(+x.dataset.d); });
+  el.querySelectorAll("[data-p]").forEach(x => x.onchange = () => AU_WS[+x.dataset.p].privacy = x.value);
+  el.querySelectorAll("[data-tg]").forEach(x => x.onchange = () => AU_WS[+x.dataset.tg].tags = x.value);
+  el.querySelectorAll("[data-pl]").forEach(x => x.onchange = () => AU_WS[+x.dataset.pl].playlist = x.value.trim());
+  el.querySelectorAll("[data-sb]").forEach(x => x.onchange = () => AU_WS[+x.dataset.sb].subs = x.checked);
+  el.querySelectorAll("[data-ml]").forEach(x => x.onchange = () => AU_WS[+x.dataset.ml].minlen = Math.max(0, +x.value || 0));
+  AU_WS.forEach((_, i) => auPreview(i));
   el.querySelectorAll("[data-pick]").forEach(b => b.onclick = async () => {
     const d = await browse({mode: "folder", title: "選擇要自動上傳的資料夾"}); if (d) { AU_WS[+b.dataset.pick].dir = d; drawAuWS(); } });
   el.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { AU_WS.splice(+b.dataset.del, 1); drawAuWS(); });
 }
 document.addEventListener("DOMContentLoaded", () => {
   if (!$("#auAdd")) return;
-  $("#auAdd").onclick = () => { AU_WS.push({dir: "", gap: 30}); drawAuWS(); };
+  $("#auAdd").onclick = () => { AU_WS.push({dir: "", gap: 30, title: "", desc: "", privacy: "", tags: "", playlist: "", minlen: 3, subs: false}); drawAuWS(); };
   $("#auSave").onclick = async () => {
-    const list = AU_WS.filter(w => w.dir).map(w => ({dir: w.dir, action: "upload", gap: w.gap}));
+    const list = AU_WS.filter(w => w.dir).map(w => ({dir: w.dir, action: "upload", gap: w.gap, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs}));
     try {
-      const r = await api("/api/settings", {watches: list, up_tpl: {title: $("#auTitle").value.trim(), desc: $("#auDesc").value}});
+      const r = await api("/api/settings", {watches: list, done_keep_days: +$("#auKeep").value || 0, up_order: $("#auOrder").value, up_tpl: {title: $("#auTitle").value.trim(), desc: $("#auDesc").value}});
       toast(r.baseline ? `已儲存 ${list.length} 個資料夾。新加入資料夾裡現有的 ${r.baseline} 個錄影檔不會上傳，只上傳之後新錄的` : `已儲存（${list.length} 個資料夾）`, 7000);
       loadAutoUpload(true);
     } catch (e) { toast(e.message); }
@@ -929,3 +982,11 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 document.addEventListener("click", e => { if (e.target.closest("#tabs button[data-tab=upload]")) loadAutoUpload(true); });
 setInterval(() => { if (!$("#tab-upload").classList.contains("hidden") && $("#tab-upload").offsetParent) loadAutoUpload(false); }, 15000);
+
+// ───────── 磁碟空間警告 ─────────
+async function checkDisk() {
+  const r = await api("/api/disk").catch(() => null); const bar = $("#diskBar"); if (!r || !bar) return;
+  if (r.low) { bar.textContent = `⚠ NAS 磁碟空間不足：剩 ${human(r.free)}（低於 ${human(r.min)}），下載與轉檔已暫停，清出空間後會自動繼續`; bar.classList.remove("hidden"); }
+  else bar.classList.add("hidden");
+}
+checkDisk(); setInterval(checkDisk, 60000);

@@ -123,3 +123,5 @@ video#sPreview{max-width:100%;max-height:340px;margin:6px 0;border-radius:6px;ba
 .mwarn{color:#e65100;margin-top:3px}
 .btnlink{padding:4px 10px;border:1px solid var(--line);border-radius:6px;text-decoration:none;color:inherit;font-size:13px}
 .hidden{display:none!important}
+.wtpl{flex-basis:100%;margin:4px 0;font-size:13px}.wtpl summary{cursor:pointer;color:#555}.wtpl textarea{margin-top:4px}
+.wopts{display:flex;flex-wrap:wrap;gap:10px;margin:4px 0}.wopts label{display:flex;gap:4px;align-items:center;font-size:13px}.wprev{margin-top:4px;padding:6px;background:#f6f8fb;border-radius:6px;font-size:13px}
