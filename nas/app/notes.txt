@@ -1,1 +1,1 @@
-NAS 可用 Whisper、Breeze 模型辨識字幕
+可上傳字幕的 YouTube 登入、每日上傳上限、標記重開機保留、字幕低優先

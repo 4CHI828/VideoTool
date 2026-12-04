@@ -153,6 +153,7 @@
     </div>
     <div class="row"><label>YouTube 額度重置後先傳
       <select id="auOrder"><option value="oldest">最舊的（依錄影順序）</option><option value="newest">最新的</option></select></label></div>
+    <div class="row"><label>YouTube 每天最多上傳 <input id="auLimit" type="number" min="0" max="50" value="6" style="width:60px"> 支（0＝不限制；到上限會等明天額度重置再自動上傳）</label>　<span id="auToday" class="hint"></span></div>
     <div class="row"><label>已上傳資料夾的檔案保留 <input id="auKeep" type="number" min="0" max="3650" value="0" style="width:70px"> 天後自動刪除（0＝不刪除，依檔案時間計算）</label></div>
     <div class="row"><button class="accent" id="auSave">儲存自動上傳設定</button>
       <span class="hint">範本可用：{主播} {日期} {時間} {標題}（直播標題） {檔名} {片段數}</span></div>

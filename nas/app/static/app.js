@@ -576,12 +576,14 @@ async function loadUploadAccounts() {
   const s = await api("/api/upload-status").catch(() => null); if (!s) return;
   const gDone = s.yt && s.drive;
   const one = (part, label, ok) => `<div class="row"><span>${label}：${ok ? "已登入" : "未登入"}</span>
-    ${ok ? `<button data-out="${part}">登出</button>` : `<button data-login="${part}" ${s.google_client ? "" : "disabled"}>登入${label}</button>`}</div>
+    ${ok ? `<button data-out="${part}">登出</button>` : `<button data-login="${part}" ${s.google_client ? "" : "disabled"}>登入${label}</button>
+      ${part === "yt" ? `<button data-paste="yt" ${s.google_client ? "" : "disabled"} title="要上傳字幕請用這個">登入（可上傳字幕）</button>` : ""}`}</div>
     <div id="dev_${part}"></div>`;
   box.innerHTML = `
     <div class="acc"><b>Google</b>
       ${s.google_client ? "" : `<div class="hint">請先在「⚙ 設定」上傳 Google 憑證檔（電視與受限輸入裝置類型）</div>`}
       ${one("yt", "YouTube", s.yt)}${one("drive", "雲端硬碟", s.drive)}
+      <div class="hint">要自動上傳字幕：用「登入（可上傳字幕）」，需要「電腦版應用程式」類型的 Google 憑證；「登入」用的代碼方式（電視類型憑證）Google 不允許上傳字幕。</div>
       <div class="hint">按「登入」後會出現一組代碼，用手機或電腦打開 google.com/device，輸入代碼並同意即可，這個頁面會自動完成登入。</div>
     </div>
     <div class="acc"><b>B 站</b>：${s.bili ? "已登入 " + esc(s.bili_user || "") : "未登入"}
@@ -599,6 +601,20 @@ async function loadUploadAccounts() {
         else if (p.state === "wait") { const m = $("#devMsg_" + part); if (m) m.textContent = p.msg; }
         else { clearInterval(timer); const m = $("#devMsg_" + part); if (m) m.textContent = p.msg; }
       }, 4000);
+    } catch (e) { toast(e.message); }
+  });
+  box.querySelectorAll("button[data-paste]").forEach(b => b.onclick = async () => {
+    const part = b.dataset.paste, holder = $("#dev_" + part);
+    try {
+      const r = await api("/api/google/start", {part});
+      holder.innerHTML = `<div class="devcode"><ol class="hint" style="margin:4px 0 4px 18px"><li><a href="${esc(r.url)}" target="_blank">打開 Google 登入頁</a>，同意授權</li>
+        <li>最後會跳到一個「無法連線」的頁面（網址是 127.0.0.1 開頭），這是正常的</li><li>把那個頁面<b>網址列整段網址</b>複製，貼到下面</li></ol>
+        <input id="pasteUrl_${part}" placeholder="http://127.0.0.1:53682/?state=...&code=..." style="width:100%"><div class="row"><button class="accent" id="pasteOk_${part}">完成登入</button></div>
+        <div class="hint" id="pasteMsg_${part}"></div></div>`;
+      $("#pasteOk_" + part).onclick = async () => {
+        try { await api("/api/google/finish", {part, url: $("#pasteUrl_" + part).value}); toast("Google 登入完成"); loadUploadAccounts(); }
+        catch (e) { $("#pasteMsg_" + part).textContent = e.message; }
+      };
     } catch (e) { toast(e.message); }
   });
   if (s.yt) loadPlaylists(false);
@@ -924,6 +940,8 @@ async function loadAutoUpload(full) {
   if (full || AU_WS === null) {
     AU_WS = r.watches.filter(w => w.action === "upload").map(w => ({dir: w.dir, gap: w.gap || 30, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs, manual: !!w.manual}));
     $("#auOrder").value = r.up_order || "oldest";
+    $("#auLimit").value = r.yt_limit ?? 6;
+    $("#auToday").textContent = `今天已上傳 ${r.yt_today || 0} 支` + (r.yt_limit ? `／上限 ${r.yt_limit} 支` : "");
     $("#auKeep").value = r.done_keep_days || 0;
     drawAuWS();
     $("#auTitle").value = r.tpl.title || ""; $("#auDesc").value = r.tpl.desc || "";
@@ -934,13 +952,13 @@ async function loadAutoUpload(full) {
   if (!r.watches.length) h += `<div class="empty">還沒有設定自動上傳的資料夾</div>`;
   else if (!r.pending.length) h += `<div class="empty">目前沒有等待上傳的直播</div>`;
   r.pending.forEach((p, i) => {
-    h += `<div class="au-p"><b>${esc(p.host)}</b>　${p.parts} 個片段，${human(p.size)}　` + (p.recording
+    h += `<div class="au-p"><div class="au-info"><b>${esc(p.host)}</b>　${p.parts} 個片段，${human(p.size)}　` + (p.recording
       ? `<span style="color:#e53935">● 還在錄影中</span>` + (p.want ? `　<span class="c-left">✅ 已標記：錄完就上傳</span>`
         : p.manual ? `　<span class="c-left">⏸ 錄完不會自動上傳（手動確認）</span>`
         : `　<span class="c-left">✅ 錄完後會自動上傳（再等 ${Math.round((p.gap || 1800) / 60)} 分鐘沒新檔）</span>`)
       : p.manual ? `<span class="c-left">錄完了，等你確認</span>（要上傳請按右邊的「這場要上傳」）`
       : `<span class="c-left">${fmtLeft(p.left)}後開始${p.parts > 1 ? "合併並" : ""}上傳</span>（${Math.round(p.gap / 60)} 分鐘沒有新錄影就當作直播結束）`)
-      + `<span class="au-act">${p.recording ? (p.want ? "" : `<button class="accent" data-au="want" data-i="${i}">這場要上傳</button>`) : `<button class="accent" data-au="now" data-i="${i}">⬆ ${p.manual ? "這場要上傳" : "立即上傳"}</button>`}<button data-au="skip" data-i="${i}">這場不上傳</button></span></div>`;
+      + `</div><span class="au-act">${p.recording ? (p.want ? "" : `<button class="accent" data-au="want" data-i="${i}">這場要上傳</button>`) : `<button class="accent" data-au="now" data-i="${i}">⬆ ${p.manual ? "這場要上傳" : "立即上傳"}</button>`}<button data-au="skip" data-i="${i}">這場不上傳</button></span></div>`;
   });
   for (const q of r.retry) h += `<div class="au-p">⏳ ${esc(q.title)}：YouTube 額度用完，${new Date(q.at * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"})} 自動重試</div>`;
   box.innerHTML = h;
@@ -1007,7 +1025,7 @@ document.addEventListener("DOMContentLoaded", () => {
   async function auSaveAll() {
     const list = AU_WS.filter(w => w.dir).map(w => ({dir: w.dir, action: "upload", gap: w.gap, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs, manual: !!w.manual}));
     try {
-      const r = await api("/api/settings", {watches: list, done_keep_days: +$("#auKeep").value || 0, up_order: $("#auOrder").value, up_tpl: {title: $("#auTitle").value.trim(), desc: $("#auDesc").value}});
+      const r = await api("/api/settings", {watches: list, done_keep_days: +$("#auKeep").value || 0, up_order: $("#auOrder").value, yt_daily_limit: +$("#auLimit").value || 0, up_tpl: {title: $("#auTitle").value.trim(), desc: $("#auDesc").value}});
       toast(r.baseline ? `已儲存 ${list.length} 個資料夾。新加入資料夾裡現有的 ${r.baseline} 個錄影檔不會上傳，只上傳之後新錄的` : `已儲存（${list.length} 個資料夾）`, 7000);
       loadAutoUpload(true);
     } catch (e) { toast(e.message); }

@@ -81,6 +81,13 @@ def whisper_dir():
     return vt._app_dir() / "whisper"
 
 
+def _lowprio():
+    """NAS：辨識很吃 CPU，降低優先權，不要拖慢上傳、錄影和網頁操作"""
+    if os.name == "nt" or os.environ.get("VT_PLATFORM") != "nas":
+        return None
+    return lambda: os.nice(10)
+
+
 def find_cli(gpu=False):
     exe = "whisper-cli" + (".exe" if os.name == "nt" else "")
     if gpu:
@@ -501,7 +508,7 @@ def _transcribe(cli, wav, model, out_base, duration, language, translate, fmt, p
     start = time.time()
     state = {"cur": 0.0, "lang": None, "stopped": False, "tail": []}
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                            cwd=str(cli.parent), env=env, **vt.NOWIN)
+                            cwd=str(cli.parent), env=env, preexec_fn=_lowprio(), **vt.NOWIN)
 
     def watch():
         while proc.poll() is None:
@@ -787,7 +794,7 @@ def _run_proc(cmd, cwd, env, register, err_path):
     """執行一個辨識程式，回傳 (stdout 文字, 結束代碼)"""
     with open(err_path, "wb") as ef:
         p = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=ef, **vt.NOWIN)
+                             stderr=ef, preexec_fn=_lowprio(), **vt.NOWIN)
         register(p)
         out = p.stdout.read()
         rc = p.wait()

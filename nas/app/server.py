@@ -411,6 +411,8 @@ def run_job(j):
                 j["status"] = line.strip("【】")
             if line.startswith("✔ YouTube 上傳完成"):
                 yt_count_add()
+            if "字幕上傳失敗" in line:
+                j["_capfail"] = True
             if "完成" in line:                     # 上傳完成的網址：卡片上做成「點一下就複製」
                 for u in re.findall(r"https?://[^\s，。）)]+", line):
                     if u not in j.setdefault("links", []):
@@ -559,6 +561,12 @@ def scheduler():
                 pass                                 # 直播錄影一開播就要錄，不排隊
             elif j["kind"] == "upload":
                 if any(r["kind"] == "upload" for r in running):
+                    continue
+                lim = int(st.get("yt_daily_limit", 6) or 0)
+                if lim and "yt" in (j["spec"].get("targets") or []) and _jload(STATS_FILE, {}).get(yt_day(), 0) >= lim:
+                    j["retry_at"] = yt_next_reset()          # 今天已傳到上限：等 YouTube 額度重置後自動上傳，不浪費重試
+                    j["status"] = f"⏳ 今天已上傳 {lim} 支（上限），" + time.strftime("%m/%d %H:%M", time.localtime(j["retry_at"])) + " 自動上傳"
+                    touch(j, True)
                     continue
             elif any(r["kind"] == "vt" for r in running):
                 continue                     # 轉檔很吃 CPU：一次做一個
@@ -873,7 +881,7 @@ class H(BaseHTTPRequestHandler):
                     retry = [{"id": JOBS[i]["id"], "title": JOBS[i]["title"], "at": JOBS[i]["retry_at"]}
                              for i in ORDER if JOBS[i]["state"] == "wait" and JOBS[i].get("retry_at")]
                 return self.ok({"done_keep_days": st.get("done_keep_days", 0), "up_order": st.get("up_order", "oldest"),
-                                "disk_min_gb": st.get("disk_min_gb", 2), "watches": watch_list(st), "tpl": st.get("up_tpl") or {"title": "{檔名}", "desc": ""},
+                                "disk_min_gb": st.get("disk_min_gb", 2), "yt_today": today, "yt_limit": int(st.get("yt_daily_limit", 6) or 0), "watches": watch_list(st), "tpl": st.get("up_tpl") or {"title": "{檔名}", "desc": ""},
                                 "pending": sorted(WATCH_PENDING.values(), key=lambda x: x["left"]),
                                 "history": _jload(AUTO_HIST, [])[:20], "today": today, "retry": retry,
                                 "reset_at": yt_next_reset(), "preview": render_tpl((st.get("up_tpl") or {}).get("title") or "{檔名}",
@@ -1074,7 +1082,7 @@ class H(BaseHTTPRequestHandler):
                     warn.append(f"標題有 {len(full_t)} 字，YouTube 上限 100 字，超過的會被截掉")
                 if len(b.get("desc") or tpl.get("desc") or "") > 5000:
                     warn.append("說明超過 5000 字，超過的會被截掉")
-                left = max(0, 6 - _jload(STATS_FILE, {}).get(yt_day(), 0))
+                left = max(0, (int(settings().get("yt_daily_limit", 6) or 6)) - _jload(STATS_FILE, {}).get(yt_day(), 0))
                 if left == 0:
                     warn.append("YouTube 今天的上傳額度已用完，新的上傳會等額度重置後自動重試")
                 return self.ok({"title": title, "desc": desc, "warn": warn, "real": real, "name": Path(sample).name})
@@ -1204,6 +1212,8 @@ class H(BaseHTTPRequestHandler):
                     kw["max_downloads"] = max(1, min(8, int(b["max_downloads"])))
                 if b.get("up_order") in ("oldest", "newest"):
                     kw["up_order"] = b["up_order"]
+                if "yt_daily_limit" in b:
+                    kw["yt_daily_limit"] = max(0, min(50, int(b["yt_daily_limit"] or 0)))
                 if "disk_min_gb" in b:
                     kw["disk_min_gb"] = max(0.0, min(500.0, float(b["disk_min_gb"] or 0)))
                 if "done_keep_days" in b:
@@ -1709,7 +1719,11 @@ def render_tpl(tpl, parts, limit=100):
 # ───────── 上傳額度、自動上傳紀錄 ─────────
 STATS_FILE = CONF / "upload_stats.json"
 AUTO_HIST = CONF / "auto_history.json"
-WATCH_WANT = set()                         # 自動上傳：使用者標記「這場要上傳」（還在錄影中也可以，錄完就上傳，不用等結束判定）
+WANT_FILE = CONF / "watch_want.json"
+WATCH_WANT = set()
+def want_save():
+    _jsave(WANT_FILE, [list(x) for x in WATCH_WANT])
+_UNUSED_ = set()                         # 自動上傳：使用者標記「這場要上傳」（還在錄影中也可以，錄完就上傳，不用等結束判定）
 WATCH_PENDING = {}                         # 自動上傳：等待中的直播（給狀態面板看）
 WATCH_FORCE = {}                           # 使用者按了「立即上傳」／「這場不上傳」：(資料夾, 主播) → "now" / "skip"
 
@@ -1727,6 +1741,9 @@ def _jload(p, default):
         return json.loads(p.read_text("utf-8"))
     except (OSError, ValueError):
         return default
+
+
+WATCH_WANT.update(tuple(x) for x in _jload(WANT_FILE, []))
 
 
 def _jsave(p, data):
@@ -1756,6 +1773,9 @@ def auto_hist_add(j):
     name = re.sub(r"^自動(合併 \d+ 段並)?上傳 YouTube：", "", j["title"])
     if j["state"] == "done":
         notify(f"✔ 已上傳到 YouTube：{name}\n" + "\n".join(j.get("links", [])), "ok")
+        if j.pop("_capfail", False):
+            notify(f"⚠ 影片已上傳，但字幕沒傳上去：{name}\n字幕檔（.srt）在「已上傳」資料夾，可到 YouTube Studio 手動新增；"
+                   "要自動附字幕請用「登入（可上傳字幕）」重新登入。", "warn")
     else:
         notify(f"✘ 自動上傳失敗：{name}\n{j.get('status', '')}", "fail")
     h = _jload(AUTO_HIST, [])
@@ -1845,14 +1865,14 @@ def watch_scan_one(w, others):
         left = gap - (now - max(m for _, _, m in items))
         force = WATCH_FORCE.pop(folder, None)
         if force == "skip":                                # 這場不上傳：片段記成已處理，不動檔案
-            WATCH_WANT.discard(folder)
+            WATCH_WANT.discard(folder); want_save()
             for f, _, _ in items:
                 watch_mark(str(f))
                 _watch_seen.pop(str(f), None)
             log("自動上傳：使用者略過", folder)
             continue
         if force == "want":
-            WATCH_WANT.add(folder)
+            WATCH_WANT.add(folder); want_save()
         want = folder in WATCH_WANT
         if (force == "now" or want) and not recording:
             left = 0                                       # 立即上傳／已標記要上傳：不用再等直播結束判定時間
@@ -1864,7 +1884,7 @@ def watch_scan_one(w, others):
                 "size": sum(f.stat().st_size for f, _, _ in items if f.exists()),
                 "recording": recording, "left": max(0, left), "gap": gap}
             continue
-        WATCH_WANT.discard(folder)
+        WATCH_WANT.discard(folder); want_save()
         parts = [str(f) for f, _, _ in sorted(items, key=lambda x: (x[2], x[0].name))]
         for p in parts:
             watch_mark(p)

@@ -106,8 +106,12 @@ def google_error(status, body):
 # ═════════════ Google（YouTube、雲端硬碟） ═════════════
 # Google 不允許 YouTube 和雲端硬碟權限在同一次授權裡要求，所以分兩次授權、分開存登入資料
 GOOGLE_SCOPES = {"yt": ["https://www.googleapis.com/auth/youtube.upload",
-                        "https://www.googleapis.com/auth/youtube"],   # 電視裝置授權只允許這組
+                        "https://www.googleapis.com/auth/youtube.force-ssl"],   # force-ssl：上傳字幕要用
                  "drive": ["https://www.googleapis.com/auth/drive.file"]}
+# 電視裝置授權只允許這組（沒有 force-ssl，所以不能上傳字幕；要上傳字幕請用「貼上網址」方式登入）
+GOOGLE_SCOPES_DEVICE = {"yt": ["https://www.googleapis.com/auth/youtube.upload",
+                               "https://www.googleapis.com/auth/youtube"],
+                        "drive": ["https://www.googleapis.com/auth/drive.file"]}
 GOOGLE_NAMES = {"yt": "YouTube", "drive": "雲端硬碟"}
 _G_CLIENT = "google_client.json"
 _G_TOKEN = {"yt": "google_token.json", "drive": "google_token_drive.json"}
@@ -471,7 +475,14 @@ def youtube_upload(path, title, desc, tags, category="22", privacy="unlisted", k
             Path(subtitle).read_bytes() + f"\r\n--{b}--\r\n".encode()
         st, _, rb = _g_call("POST", "https://www.googleapis.com/upload/youtube/v3/captions?uploadType=multipart&part=snippet",
                             body, {"Content-Type": f"multipart/related; boundary={b}"})
-        log(f"  ✔ 字幕已上傳：{Path(subtitle).name}" if st == 200 else "  ⚠ 字幕上傳失敗：" + google_error(st, rb))
+        if st == 200:
+            log(f"  ✔ 字幕已上傳：{Path(subtitle).name}")
+        elif st == 403 and "scope" in rb.decode("utf-8", "replace").lower():
+            log("  ⚠ 字幕上傳失敗：目前的 YouTube 登入沒有上傳字幕的權限（用「電視裝置代碼」登入的帳號不能傳字幕）。"
+                "影片已上傳成功；字幕檔在原資料夾（已上傳／同名 .srt）。要自動附字幕，請到 ⚙ 設定 → YouTube 登出後，"
+                "改用「貼上網址」方式重新登入。")
+        else:
+            log("  ⚠ 字幕上傳失敗：" + google_error(st, rb))
     playlist = re.sub(r"[<>]", "", playlist).strip()[:150]
     if playlist:
         # 影片已經傳上去了，加清單失敗只提醒，不能算上傳失敗（否則重試會傳出第二支）
@@ -821,7 +832,7 @@ def google_device_start(part):
     if not cl:
         raise NeedLogin("還沒設定 Google 憑證檔")
     st, _, body = Http.req("POST", "https://oauth2.googleapis.com/device/code", urllib.parse.urlencode({
-        "client_id": cl[0], "scope": " ".join(GOOGLE_SCOPES[part])}).encode(),
+        "client_id": cl[0], "scope": " ".join(GOOGLE_SCOPES_DEVICE[part])}).encode(),
         {"Content-Type": "application/x-www-form-urlencoded"})
     js = Http.js(body)
     if st != 200 or "device_code" not in js:
@@ -862,8 +873,8 @@ def google_device_poll(part):
     granted = js.get("scope", "")
     tok = {"access_token": js["access_token"], "refresh_token": js.get("refresh_token"),
            "expires_at": time.time() + int(js.get("expires_in", 3600)) - 60, "scope": granted}
-    missing = [s.rsplit("/", 1)[-1] for s in GOOGLE_SCOPES[part] if s not in granted]
-    if len(missing) < len(GOOGLE_SCOPES[part]):
+    missing = [s.rsplit("/", 1)[-1] for s in GOOGLE_SCOPES_DEVICE[part] if s not in granted]
+    if len(missing) < len(GOOGLE_SCOPES_DEVICE[part]):
         _g_save(part, tok)
     if missing:
         return "denied", "授權時沒有勾選全部權限（缺：" + "、".join(missing) + "），請重新登入"
