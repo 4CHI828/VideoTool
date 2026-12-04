@@ -898,7 +898,7 @@ async function loadAutoUpload(full) {
   const box = $("#auPending"); if (!box) return;
   const r = await api("/api/autoupload").catch(() => null); if (!r) return;
   if (full || AU_WS === null) {
-    AU_WS = r.watches.filter(w => w.action === "upload").map(w => ({dir: w.dir, gap: w.gap || 30, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs}));
+    AU_WS = r.watches.filter(w => w.action === "upload").map(w => ({dir: w.dir, gap: w.gap || 30, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs, manual: !!w.manual}));
     $("#auOrder").value = r.up_order || "oldest";
     $("#auKeep").value = r.done_keep_days || 0;
     drawAuWS();
@@ -911,19 +911,21 @@ async function loadAutoUpload(full) {
   else if (!r.pending.length) h += `<div class="empty">目前沒有等待上傳的直播</div>`;
   r.pending.forEach((p, i) => {
     h += `<div class="au-p"><b>${esc(p.host)}</b>　${p.parts} 個片段，${human(p.size)}　` + (p.recording
-      ? `<span style="color:#e53935">● 還在錄影中</span>`
+      ? `<span style="color:#e53935">● 還在錄影中</span>` + (p.want ? `　<span class="c-left">已標記：錄完就上傳</span>` : "")
+      : p.manual ? `<span class="c-left">錄完了，等你確認</span>（要上傳請按右邊的「這場要上傳」）`
       : `<span class="c-left">${fmtLeft(p.left)}後開始${p.parts > 1 ? "合併並" : ""}上傳</span>（${Math.round(p.gap / 60)} 分鐘沒有新錄影就當作直播結束）`)
-      + `<span class="au-act">${p.recording ? "" : `<button class="accent" data-au="now" data-i="${i}">⬆ 立即上傳</button>`}<button data-au="skip" data-i="${i}">這場不上傳</button></span></div>`;
+      + `<span class="au-act">${p.recording ? (p.want ? "" : `<button class="accent" data-au="want" data-i="${i}">這場要上傳</button>`) : `<button class="accent" data-au="now" data-i="${i}">⬆ ${p.manual ? "這場要上傳" : "立即上傳"}</button>`}<button data-au="skip" data-i="${i}">這場不上傳</button></span></div>`;
   });
   for (const q of r.retry) h += `<div class="au-p">⏳ ${esc(q.title)}：YouTube 額度用完，${new Date(q.at * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"})} 自動重試</div>`;
   box.innerHTML = h;
   box.querySelectorAll("[data-au]").forEach(b => b.onclick = async () => {
     const p = r.pending[+b.dataset.i], act = b.dataset.au;
     if (act === "skip" && !confirm(`「${p.host}」這場（${p.parts} 個片段）不要自動上傳？檔案不會刪除，之後也不會再自動上傳這幾個片段。`)) return;
+    if (act === "want" && !confirm(`「${p.host}」這場錄完後就直接上傳（不用等 ${Math.round(p.gap / 60)} 分鐘的直播結束判定）？`)) return;
     if (act === "now" && !confirm(`現在就${p.parts > 1 ? `合併 ${p.parts} 個片段並` : ""}上傳「${p.host}」這場？之後如果主播又開播，新的錄影會算成另一場。`)) return;
     try {
       await api("/api/autoupload/act", {folder: p.folder, hkey: p.hkey, act});
-      toast(act === "now" ? "已開始處理，馬上會出現在下方工作清單" : "已略過這場");
+      toast(act === "now" ? "已開始處理，馬上會出現在下方工作清單" : act === "want" ? "已標記，這場錄完就會上傳" : "已略過這場");
       setTimeout(() => loadAutoUpload(false), 1500);
     } catch (e) { toast(e.message); }
   });
@@ -951,6 +953,7 @@ function drawAuWS() {
         <label>標籤<input data-tg="${i}" value="${esc(w.tags || "")}" placeholder="用逗號分開"></label>
         <label>播放清單<input data-pl="${i}" value="${esc(w.playlist || "")}" placeholder="留空＝依主播名稱自動對應"></label>
         <label class="chk"><input data-sb="${i}" type="checkbox"${w.subs ? " checked" : ""}> 上傳前先自動產生字幕（要先在「語音轉字幕」下載模型）</label>
+        <label class="chk"><input data-mn="${i}" type="checkbox"${w.manual ? " checked" : ""}> 手動確認：錄完不自動上傳，我按「這場要上傳」才上傳</label>
         <label>短於<input data-ml="${i}" type="number" min="0" max="600" value="${w.minlen ?? 3}" style="width:60px">分鐘不上傳（0＝都上傳）</label></div>
       <div class="wprev" data-pv="${i}"></div></details></div>`).join("")
     : `<div class="empty">還沒有設定資料夾</div>`;
@@ -962,6 +965,7 @@ function drawAuWS() {
   el.querySelectorAll("[data-tg]").forEach(x => x.onchange = () => AU_WS[+x.dataset.tg].tags = x.value);
   el.querySelectorAll("[data-pl]").forEach(x => x.onchange = () => AU_WS[+x.dataset.pl].playlist = x.value.trim());
   el.querySelectorAll("[data-sb]").forEach(x => x.onchange = () => AU_WS[+x.dataset.sb].subs = x.checked);
+  el.querySelectorAll("[data-mn]").forEach(x => x.onchange = () => AU_WS[+x.dataset.mn].manual = x.checked);
   el.querySelectorAll("[data-ml]").forEach(x => x.onchange = () => AU_WS[+x.dataset.ml].minlen = Math.max(0, +x.value || 0));
   AU_WS.forEach((_, i) => auPreview(i));
   el.querySelectorAll("[data-pick]").forEach(b => b.onclick = async () => {
@@ -970,9 +974,9 @@ function drawAuWS() {
 }
 document.addEventListener("DOMContentLoaded", () => {
   if (!$("#auAdd")) return;
-  $("#auAdd").onclick = () => { AU_WS.push({dir: "", gap: 30, title: "", desc: "", privacy: "", tags: "", playlist: "", minlen: 3, subs: false}); drawAuWS(); };
+  $("#auAdd").onclick = () => { AU_WS.push({dir: "", gap: 30, title: "", desc: "", privacy: "", tags: "", playlist: "", minlen: 3, subs: false, manual: false}); drawAuWS(); };
   $("#auSave").onclick = async () => {
-    const list = AU_WS.filter(w => w.dir).map(w => ({dir: w.dir, action: "upload", gap: w.gap, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs}));
+    const list = AU_WS.filter(w => w.dir).map(w => ({dir: w.dir, action: "upload", gap: w.gap, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs, manual: !!w.manual}));
     try {
       const r = await api("/api/settings", {watches: list, done_keep_days: +$("#auKeep").value || 0, up_order: $("#auOrder").value, up_tpl: {title: $("#auTitle").value.trim(), desc: $("#auDesc").value}});
       toast(r.baseline ? `已儲存 ${list.length} 個資料夾。新加入資料夾裡現有的 ${r.baseline} 個錄影檔不會上傳，只上傳之後新錄的` : `已儲存（${list.length} 個資料夾）`, 7000);

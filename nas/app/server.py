@@ -1078,7 +1078,7 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/autoupload/act":
                 key = (b.get("folder") or "", b.get("hkey") or "")
                 act = b.get("act")
-                if act not in ("now", "skip") or not key[0]:
+                if act not in ("now", "skip", "want") or not key[0]:
                     return self.fail("參數不對", 400)
                 safe(key[0])
                 WATCH_FORCE[key] = act
@@ -1232,6 +1232,7 @@ class H(BaseHTTPRequestHandler):
                         if w.get("subs"):
                             ent["subs"] = True
                         ent["minlen"] = max(0, min(600, int(w.get("minlen") if w.get("minlen") not in (None, "") else 3)))
+                        ent["manual"] = bool(w.get("manual"))
                         ws.append(ent)
                         if (d, act) not in old_ws:        # 新加的資料夾：現有錄影當作已處理，只處理之後新錄的
                             base_n += watch_baseline(d)
@@ -1705,6 +1706,7 @@ def render_tpl(tpl, parts, limit=100):
 # ───────── 上傳額度、自動上傳紀錄 ─────────
 STATS_FILE = CONF / "upload_stats.json"
 AUTO_HIST = CONF / "auto_history.json"
+WATCH_WANT = set()                         # 自動上傳：使用者標記「這場要上傳」（還在錄影中也可以，錄完就上傳，不用等結束判定）
 WATCH_PENDING = {}                         # 自動上傳：等待中的直播（給狀態面板看）
 WATCH_FORCE = {}                           # 使用者按了「立即上傳」／「這場不上傳」：(資料夾, 主播) → "now" / "skip"
 
@@ -1840,19 +1842,26 @@ def watch_scan_one(w, others):
         left = gap - (now - max(m for _, _, m in items))
         force = WATCH_FORCE.pop(folder, None)
         if force == "skip":                                # 這場不上傳：片段記成已處理，不動檔案
+            WATCH_WANT.discard(folder)
             for f, _, _ in items:
                 watch_mark(str(f))
                 _watch_seen.pop(str(f), None)
             log("自動上傳：使用者略過", folder)
             continue
-        if force == "now" and not recording:
-            left = 0                                       # 立即上傳：不用再等直播結束判定時間
-        if recording or left > 0:
+        if force == "want":
+            WATCH_WANT.add(folder)
+        want = folder in WATCH_WANT
+        if (force == "now" or want) and not recording:
+            left = 0                                       # 立即上傳／已標記要上傳：不用再等直播結束判定時間
+        manual = bool(w.get("manual")) and force != "now" and not want   # 手動確認：錄完也不自動上傳，等使用者按「這場要上傳」
+        if recording or left > 0 or manual:
             WATCH_PENDING[(wd, folder[0], folder[1])] = {
+                "manual": manual, "want": want,
                 "dir": wd, "folder": folder[0], "hkey": folder[1], "host": folder[1] or Path(folder[0]).name, "parts": len(items),
                 "size": sum(f.stat().st_size for f, _, _ in items if f.exists()),
                 "recording": recording, "left": max(0, left), "gap": gap}
             continue
+        WATCH_WANT.discard(folder)
         parts = [str(f) for f, _, _ in sorted(items, key=lambda x: (x[2], x[0].name))]
         for p in parts:
             watch_mark(p)
