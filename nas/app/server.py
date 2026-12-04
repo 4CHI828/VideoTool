@@ -598,7 +598,7 @@ NAS_MODEL_OK = ("sense_voice", "qwen3")          # NAS 能用的辨識模型（W
 
 def nas_models():
     import whisper_engine as we
-    return [k for k, v in we.MODELS.items() if v.get("kind") in NAS_MODEL_OK]
+    return [k for k, v in we.MODELS.items() if v.get("kind") in NAS_MODEL_OK or v.get("engine") == "whisper"]
 
 
 def models_status():

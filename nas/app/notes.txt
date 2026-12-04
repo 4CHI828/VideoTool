@@ -1,1 +1,1 @@
-模型管理視窗、上傳前自動用 SenseVoice 產生字幕（沒有模型會先下載）
+NAS 可用 Whisper、Breeze 模型辨識字幕

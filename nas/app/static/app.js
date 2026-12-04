@@ -724,7 +724,7 @@ async function openModels() {
       ${m.installed ? `<button data-md="del" data-i="${i}">刪除</button>` : `<button class="accent" data-md="dl" data-i="${i}">下載</button>`}</div>`;
   }).join("");
   openModal("語音模型管理", `<div class="hint">模型資料夾：${esc(r.folder)}　共佔用 ${human(r.total)}　硬碟剩餘 ${human(r.free || 0)}</div>${rows}
-    <div class="hint">NAS 只能用 SenseVoice 和 Qwen3-ASR；Whisper、Breeze 請用電腦版。下載中斷後再按一次「下載」會從中斷處繼續。</div>`);
+    <div class="hint">Whisper、Breeze 的模型很大，NAS 的 CPU 辨識會很慢（建議 SenseVoice，或 Whisper 小／快速）。下載中斷後再按一次「下載」會從中斷處繼續。</div>`);
   $("#mBody").querySelectorAll("[data-md]").forEach(b => b.onclick = async () => {
     const m = r.models[+b.dataset.i];
     if (b.dataset.md === "dl") {
@@ -978,7 +978,7 @@ function drawAuWS() {
       <div class="wopts"><label>隱私<select data-p="${i}"><option value="">預設（公開）</option><option value="public"${w.privacy === "public" ? " selected" : ""}>公開</option><option value="unlisted"${w.privacy === "unlisted" ? " selected" : ""}>不公開（有連結的人）</option><option value="private"${w.privacy === "private" ? " selected" : ""}>私人</option></select></label>
         <label>標籤<input data-tg="${i}" value="${esc(w.tags || "")}" placeholder="用逗號分開"></label>
         <label>播放清單<input data-pl="${i}" value="${esc(w.playlist || "")}" placeholder="留空＝依主播名稱自動對應"></label>
-        <label class="chk"><input data-sb="${i}" type="checkbox"${w.subs ? " checked" : ""}> 上傳前先自動產生字幕（要先在「語音轉字幕」下載模型）</label>
+        <label class="chk"><input data-sb="${i}" type="checkbox"${w.subs ? " checked" : ""}> 上傳前先自動產生字幕（用 SenseVoice，沒有模型會先自動下載）</label>
         <label class="chk"><input data-mn="${i}" type="checkbox"${w.manual ? " checked" : ""}> 手動確認：錄完不自動上傳，我按「這場要上傳」才上傳</label>
         <label>短於<input data-ml="${i}" type="number" min="0" max="600" value="${w.minlen ?? 3}" style="width:60px">分鐘不上傳（0＝都上傳）</label></div>
       <div class="wprev" data-pv="${i}"></div>

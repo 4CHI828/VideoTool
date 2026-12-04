@@ -88,6 +88,8 @@ def find_cli(gpu=False):
         if d and (d / exe).is_file():
             return d / exe
     env = os.environ.get("VIDEOTOOL_WHISPER")
+    if os.environ.get("VT_PLATFORM") == "nas" and not env:
+        return _nas_whisper(exe)         # NAS：沒有 whisper-cli 執行檔，用 Python 版（pywhispercpp）的替身
     for c in ([Path(env)] if env else []) + [whisper_dir() / exe, vt._app_dir() / exe]:
         if c.is_file():
             return c
@@ -135,6 +137,35 @@ def _ensure_py_sherpa():
         raise WhisperError("安裝語音辨識套件失敗，請確認 NAS 可以連上網路。\n" + "\n".join(tail))
     print("辨識套件安裝完成。", flush=True)
     return lib
+
+
+def _nas_whisper(exe):
+    """NAS：用 whisper_shim.py（pywhispercpp）假裝成 whisper-cli，Whisper、Breeze 模型就能在 NAS 上辨識。"""
+    import stat
+    d = Path(os.environ.get("VT_CONFIG", "/config")) / "whisper"
+    d.mkdir(parents=True, exist_ok=True)
+    lib = Path(os.environ.get("VT_CONFIG", "/config")) / "pylib"
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(lib) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    test = [sys.executable, "-c", "import numpy, pywhispercpp"]
+    if subprocess.run(test, env=env, capture_output=True).returncode != 0:
+        print("第一次使用 Whisper／Breeze：正在安裝辨識套件（pywhispercpp，約 5 MB，只需要一次）…", flush=True)
+        lib.mkdir(parents=True, exist_ok=True)
+        if subprocess.run([sys.executable, "-m", "pip", "--version"], capture_output=True).returncode != 0:
+            subprocess.run([sys.executable, "-m", "ensurepip", "--upgrade"], capture_output=True)
+        r = subprocess.run([sys.executable, "-m", "pip", "install", "--no-cache-dir", "--upgrade", "--target", str(lib),
+                            "pywhispercpp", "numpy"], capture_output=True, text=True)
+        if r.returncode != 0 or subprocess.run(test, env=env, capture_output=True).returncode != 0:
+            tail = (r.stderr or r.stdout or "").strip().splitlines()[-3:]
+            raise WhisperError("安裝 Whisper 辨識套件失敗，請確認 NAS 可以連上網路。\n" + "\n".join(tail))
+        print("辨識套件安裝完成。", flush=True)
+    wrap = d / exe
+    body = (f'#!/bin/sh\nexport PYTHONPATH="{lib}${{PYTHONPATH:+:$PYTHONPATH}}"\n'
+            f'exec "{sys.executable}" "{Path(__file__).parent / "whisper_shim.py"}" "$@"\n')
+    if not wrap.is_file() or wrap.read_text("utf-8") != body:
+        wrap.write_text(body, "utf-8")
+        wrap.chmod(wrap.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    return wrap
 
 
 def _nas_sherpa(exe):
