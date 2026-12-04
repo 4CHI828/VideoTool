@@ -86,11 +86,18 @@ def make_subs(path):
     """上傳前先用 NAS 上的語音辨識（SenseVoice／Qwen3）產生 SRT 字幕，找不到模型或失敗就不附字幕"""
     try:
         import whisper_engine as we
-        key = next((k for k, v in we.MODELS.items() if v.get("kind") == "sense_voice" and we.find_model(k)), None) \
-            or next((k for k, v in we.MODELS.items() if v.get("kind") == "qwen3" and we.find_model(k)), None)
+        sv = next((k for k, v in we.MODELS.items() if v.get("kind") == "sense_voice"), None)
+        if sv and not we.find_model(sv):
+            # 先用 SenseVoice：還沒下載就先下載（約 230 MB，只會下載一次），下載好才辨識、才上傳
+            print("【字幕】還沒有 SenseVoice 語音模型，先下載（約 230 MB，只需要一次）…", flush=True)
+            subprocess.run([sys.executable, os.path.join(HERE, "video_tool.py"), "op", "model_download", "--json",
+                            json.dumps({"model": sv}, ensure_ascii=False)], stdin=subprocess.DEVNULL)
+        key = sv if sv and we.find_model(sv) else \
+            next((k for k, v in we.MODELS.items() if v.get("kind") == "qwen3" and we.find_model(k)), None)
         if not key:
-            print("⚠ 還沒下載語音辨識模型（上傳頁的「語音轉字幕」→ 下載），這次不附字幕", flush=True)
+            print("⚠ SenseVoice 模型下載失敗（可到上方「🧠 模型」手動下載），這次不附字幕、影片照常上傳", flush=True)
             return None
+        print(f"【字幕】使用模型：{key.split('（')[0]}", flush=True)
         print("【字幕】先辨識語音產生字幕…", flush=True)
         params = {"input": path, "language": "自動偵測", "model": key, "format": "SRT（最通用）"}
         r = subprocess.run([sys.executable, os.path.join(HERE, "video_tool.py"), "op", "transcribe", "--json",
@@ -99,6 +106,9 @@ def make_subs(path):
         found = sorted(glob.glob(glob.escape(base) + "*.srt"), key=os.path.getmtime, reverse=True)
         if r.returncode != 0 or not found:
             print("⚠ 字幕產生失敗，這次不附字幕（影片照常上傳）", flush=True)
+            return None
+        if os.path.getsize(found[0]) < 10:
+            print("⚠ 沒有辨識到人聲，這次不附字幕（影片照常上傳）", flush=True)
             return None
         print(f"✔ 字幕完成：{os.path.basename(found[0])}", flush=True)
         return found[0]

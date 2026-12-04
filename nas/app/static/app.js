@@ -714,6 +714,30 @@ async function openSettings() {
   $("#stUp").onclick = () => checkUpdate(true);
 }
 $("#btnSettings").onclick = openSettings;
+$("#btnModels").onclick = () => openModels();
+async function openModels() {
+  const r = await api("/api/models").catch(e => toast(e.message)); if (!r) return;
+  MODELS_CACHE = r.models;
+  const rows = r.models.map((m, i) => {
+    const dl = m.installed ? "" : dlStatusLine(m.name);
+    return `<div class="mrow"><div style="flex:1"><b>${esc(m.name)}</b><div class="hint">${m.installed ? `<span style="color:#2e7d32">● 已下載　${human(m.size)}</span>` : (dl ? esc(dl) : `<span style="color:#e65100">○ 未下載　約 ${m.mb} MB</span>`)}</div></div>
+      ${m.installed ? `<button data-md="del" data-i="${i}">刪除</button>` : `<button class="accent" data-md="dl" data-i="${i}">下載</button>`}</div>`;
+  }).join("");
+  openModal("語音模型管理", `<div class="hint">模型資料夾：${esc(r.folder)}　共佔用 ${human(r.total)}　硬碟剩餘 ${human(r.free || 0)}</div>${rows}
+    <div class="hint">NAS 只能用 SenseVoice 和 Qwen3-ASR；Whisper、Breeze 請用電腦版。下載中斷後再按一次「下載」會從中斷處繼續。</div>`);
+  $("#mBody").querySelectorAll("[data-md]").forEach(b => b.onclick = async () => {
+    const m = r.models[+b.dataset.i];
+    if (b.dataset.md === "dl") {
+      if ([...JOBS.values()].some(j => ["run", "wait"].includes(j.state) && DL_JOBS.get(j.id) === m.name)) return toast("這個模型已經在下載了");
+      const ids = await api("/api/jobs", {type: "op", op: "model_download", params: {model: m.name}}).catch(e => toast(e.message));
+      if (ids && ids.ids) { ids.ids.forEach(i => DL_JOBS.set(i, m.name)); toast("已加入工作：下載模型"); closeModal(); jobsIntoView(); }
+    } else {
+      if (!confirm(`刪除模型「${m.name}」？之後要用時需要重新下載。`)) return;
+      const d = await api("/api/models/delete", {name: m.name}).catch(e => toast(e.message));
+      if (d) { toast(`已刪除，釋放 ${human(d.freed || 0)}`); openModels(); }
+    }
+  });
+}
 
 async function checkUpdate(manual) {
   let r;

@@ -851,7 +851,10 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/file":
                 return self.send_file(safe(q.get("path")), q.get("dl") == "1")
             if path == "/api/models":
-                return self.ok({"models": models_status()})
+                import whisper_engine as we
+                ms = models_status()
+                return self.ok({"models": ms, "total": sum(m["size"] for m in ms), "folder": str(we.models_folder()),
+                                "free": disk_info().get("free", 0) if isinstance(disk_info(), dict) else 0})
             if path == "/api/youtube/playlists":
                 import uploaders as up
                 try:

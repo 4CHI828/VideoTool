@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -149,6 +150,9 @@ fun rememberToolStarter(): (String) -> Unit {
     var prompt by rememberSaveable { mutableStateOf("") }
     var toEnglish by rememberSaveable { mutableStateOf(false) }
     var deleted by remember { mutableStateOf(0) }      // 刪除模型後讓畫面重新檢查
+    var showMgr by remember { mutableStateOf(false) }
+
+    if (showMgr) ModelManagerDialog(ctx, deleted, { deleted++ }) { showMgr = false }
     var traditional by rememberSaveable { mutableStateOf("yes") }
     var size by rememberSaveable { mutableStateOf("mid") }
     var color by rememberSaveable { mutableStateOf("white") }
@@ -305,6 +309,7 @@ fun rememberToolStarter(): (String) -> Unit {
                                 Actions.prefs(ctx).edit().putString("model", it).apply()
                             }
                             Text("${tr(chosen.note)}　${chosen.size}", style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { showMgr = true }) { Text("管理全部模型（大小、下載、刪除）") }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(if (downloaded) "● 已下載" else "● 未下載",
                                     color = if (downloaded) Color(0xFF2E7D32) else Color(0xFFE65100),
@@ -612,6 +617,46 @@ private fun AccountDialog(onClose: () -> Unit) {
                     TextButton(onClick = { refresh++ }) { Text("重新整理") }
                 }
                 Text("在 App 裡登入 B 站後按右上角「完成」，再按「重新整理」確認。", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("關閉") } }
+    )
+}
+
+
+private fun dirSize(f: java.io.File): Long = if (f.isFile) f.length() else f.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
+private fun modelBytes(ctx: Context, m: SpeechModel): Long =
+    if (!m.ready(ctx)) 0L else if (m.whisper) m.file(ctx).length() else dirSize(m.file(ctx).parentFile ?: m.file(ctx))
+
+/** 所有語音模型：狀態、實際佔用、下載／刪除、總佔用 */
+@Composable
+fun ModelManagerDialog(ctx: Context, version: Int, onChange: () -> Unit, onClose: () -> Unit) {
+    var tick by remember { mutableStateOf(0) }
+    val rows = SPEECH_MODELS.map { it to modelBytes(ctx, it) }
+    val total = rows.sumOf { it.second }
+    fun fmt(b: Long) = if (b >= 1_000_000_000) "%.2f GB".format(b / 1e9) else "%.0f MB".format(b / 1e6)
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("語音模型管理") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("共佔用 ${fmt(total)}（${rows.count { it.second > 0 }} 個模型）　刷新 $tick", style = MaterialTheme.typography.bodySmall)
+                for ((m, b) in rows) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text(m.name, style = MaterialTheme.typography.bodyMedium)
+                            Text(if (b > 0) "● 已下載　${fmt(b)}" else "○ 未下載　約 ${m.size}",
+                                color = if (b > 0) Color(0xFF2E7D32) else Color(0xFFE65100), style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (b > 0) TextButton(onClick = { m.delete(ctx); tick++; onChange() }) { Text("刪除") }
+                        else TextButton(onClick = {
+                            Jobs.addTool("model", emptyList(), listOf("下載模型：${m.name}"), JSONObject().put("model", m.key).toString())
+                            DownloadService.kick(ctx)
+                            Actions.toast(ctx, "開始下載：${m.name}")
+                        }) { Text("下載") }
+                    }
+                }
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("關閉") } }
