@@ -1859,7 +1859,9 @@ def watch_scan_one(w, others):
             stable = False
         else:
             # 大小 3 分鐘沒變，而且最後修改也超過 3 分鐘，才當作錄完了
-            stable = now - prev[1] >= 180 and now - mtime >= 180 and size > 0
+            stable = now - prev[1] >= 180 and now - mtime >= 180
+        if size == 0 and stable:
+            continue                                       # 0 KB 的空檔（錄影程式開了檔卻沒抓到串流）：不算片段、不上傳，也不擋住「錄完」的判斷
         if action == "split":
             if stable:
                 watch_mark(key)

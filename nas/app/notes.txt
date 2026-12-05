@@ -1,1 +1,1 @@
-資料夾設定可選字幕模型（預設 SenseVoice）；支援 DouyinLiveRecorder 的檔名／資料夾（自動取主播名稱）
+修正：0 KB 的空檔不再讓自動上傳一直顯示「還在錄影中」；資料夾設定可選字幕模型（預設 SenseVoice）；支援 DouyinLiveRecorder 的檔名／資料夾
