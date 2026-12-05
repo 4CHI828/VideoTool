@@ -32,6 +32,7 @@ function showTab(name) {
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
   document.querySelectorAll(".tab").forEach(s => s.classList.toggle("on", s.id === "tab-" + name));
   localStorage.setItem("tab", name);
+  if (name === "upload" && typeof loadUploadAccounts === "function") loadUploadAccounts();   // 重新整理後直接停在「上傳」分頁時，帳號區也要載入
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
@@ -634,7 +635,6 @@ async function loadUploadAccounts() {
   };
   if ($("#bOut")) $("#bOut").onclick = async () => { await api("/api/bili/logout", {}); loadUploadAccounts(); };
 }
-document.addEventListener("click", e => { if (e.target.closest("#tabs button[data-tab=upload]")) loadUploadAccounts(); });
 
 async function showLog(id) {
   const js = await api(`/api/jobs/${id}`);
