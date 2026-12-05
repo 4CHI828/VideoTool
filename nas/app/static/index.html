@@ -15,10 +15,10 @@
 <body>
 <header>
   <div class="logo">奇</div>
-  <div class="ttl"><b>奇奇828 影片工具</b><span>NAS 網頁版　合併・分割・壓縮・字幕・下載・更多功能</span></div>
+  <div class="ttl"><b>奇奇828 影片工具</b><span>NAS 網頁版　<a data-go="merge">合併</a>・<a data-go="split">分割</a>・<a data-go="compress">壓縮</a>・<a data-go="subs">字幕</a>・<a data-go="download">下載</a>・<a data-go="tools">更多功能</a></span></div>
   <div class="hdr-right">
     <span id="ver"></span>
-    <button class="ghost icon" id="btnReload" title="重新整理" onclick="location.reload()">⟳</button>
+    <button class="ghost icon" id="btnReload" title="強制重新整理（等同 Ctrl+F5：清掉快取、重新載入最新版）" onclick="hardReload()">⟳</button>
     <button class="ghost" id="btnModels" title="語音模型管理">🧠 模型</button>
     <button class="ghost" id="btnSettings" title="設定">⚙ 設定</button>
   </div>
@@ -95,6 +95,7 @@
   </section>
 
   <section id="tab-download" class="tab">
+    <div class="panel"><h3>① 下載影片（貼網址馬上下載）</h3>
     <label class="full">影片網址（可以一次貼很多個，一行一個）<textarea id="dUrls" rows="4" placeholder="https://www.youtube.com/watch?v=…"></textarea></label>
     <div class="grid">
       <label>格式<select id="dFmt"><option value="mp4">MP4 影片</option><option value="mp3">MP3 音樂</option><option value="both">MP3＋MP4</option></select></label>
@@ -104,7 +105,8 @@
     </div>
     <div class="row"><button class="accent big" onclick="startDownload()">↓ 加入下載</button>
       <span class="hint">支援 YouTube、Bilibili、Instagram、Facebook、Threads、X、抖音、小紅書、TikTok 等。需要登入的內容請先在「⚙ 設定」上傳 cookies.txt。</span></div>
-    <h3>訂閱（定時檢查，有新影片就自動下載）</h3>
+    </div>
+    <div class="panel"><h3>② 訂閱（定時檢查，有新影片就自動下載）</h3>
     <div class="grid">
       <label class="full">頻道或播放清單網址<input id="subUrl" placeholder="https://www.youtube.com/@頻道名稱"></label>
       <label>檢查間隔<select id="subEvery"><option value="1">每 1 小時</option><option value="6" selected>每 6 小時</option><option value="12">每 12 小時</option><option value="24">每天</option></select></label>
@@ -113,7 +115,8 @@
     </div>
     <div class="row"><button class="accent" onclick="addSub()">＋ 新增訂閱</button></div>
     <ul id="subList" class="filelist"></ul>
-    <h3>直播錄影（Twitch 等：開播就自動錄）</h3>
+    </div>
+    <div class="panel"><h3>③ 直播錄影（Twitch 等：開播就自動錄）</h3>
     <div class="grid">
       <label class="full">直播網址<input id="lvUrl" placeholder="https://www.twitch.tv/jingjingzaixiatian（只打頻道名稱也可以）"></label>
       <label>多久檢查一次<select id="lvEvery"><option value="60">每 1 分鐘</option><option value="120" selected>每 2 分鐘</option><option value="300">每 5 分鐘</option></select></label>
@@ -122,9 +125,11 @@
     <div class="row"><button class="accent" onclick="addLive()">＋ 新增直播</button>
       <span class="hint">錄好的檔名和 bililive-go 一樣：主播資料夾／[時間][主播][標題].ts。錄影資料夾設成 recordings 的話，也會自動合併、上傳 YouTube。</span></div>
     <ul id="liveList" class="filelist"></ul>
+    </div>
   </section>
 
   <section id="tab-upload" class="tab">
+    <div class="panel"><h3>① 手動上傳（選影片，立刻上傳）</h3>
     <div class="grid">
       <label class="full">要上傳的影片（可以選多個，每個各自上傳）<span class="pathpick"><input id="uFile" readonly placeholder="按右邊選擇 NAS 上的影片" data-list="[]"><button onclick="pickUploadFile()">選擇…</button></span></label>
       <label>標題<input id="uTitle" placeholder="留空＝檔名；可用 {主播} {日期} {時間} {標題}"></label>
@@ -143,7 +148,8 @@
       <button class="accent big" onclick="startUpload()">↑ 開始上傳</button>
       <span class="hint" id="uQuota"></span>
     </div>
-    <h3>自動上傳 YouTube（資料夾有新錄影就上傳）</h3>
+    </div>
+    <div class="panel"><h3>② 自動上傳設定（資料夾有新錄影就上傳到 YouTube）</h3>
     <div class="hint">新錄影錄完後：同一場的片段先合併 → 上傳 YouTube（公開，語言中文（台灣），依主播名稱加入同名播放清單）→ 成功後移到該資料夾裡的「已上傳」。</div>
     <div id="auWList"></div>
     <div class="row"><button id="auAdd">＋ 新增資料夾</button></div>
@@ -157,11 +163,14 @@
     <div class="row"><label>已上傳資料夾的檔案保留 <input id="auKeep" type="number" min="0" max="3650" value="0" style="width:70px"> 天後自動刪除（0＝不刪除，依檔案時間計算）</label></div>
     <div class="row"><button class="accent" id="auSave">儲存自動上傳設定</button>
       <span class="hint">範本可用：{主播} {日期} {時間} {標題}（直播標題） {檔名} {片段數}</span></div>
-    <h3>自動上傳狀態</h3>
+    </div>
+    <div class="panel"><h3>③ 自動上傳狀態</h3>
     <div id="auPending"></div>
     <div id="auHist"></div>
-    <h3>帳號登入</h3>
+    </div>
+    <div class="panel"><h3>④ 帳號登入（Google、B 站）</h3>
     <div id="uAccounts"></div>
+    </div>
   </section>
 
   <section id="tab-tools" class="tab"><div class="oplist" id="toolsList"></div><div id="toolsForm"></div></section>
@@ -191,6 +200,13 @@
 
 <div id="modal" class="modal hidden"><div class="box"><div class="mhead"><b id="mTitle"></b><button class="ghost" onclick="closeModal()">✕</button></div><div id="mBody"></div></div></div>
 <div id="toast"></div>
+<script>
+async function hardReload() {   // 強制重新整理：清除快取和 service worker，網址加上時間參數，確保拿到最新版頁面
+  try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (e) {}
+  try { if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch (e) {}
+  location.replace(location.pathname + "?_=" + Date.now() + location.hash);
+}
+</script>
 <script src="/static/app.js"></script>
 </body>
 </html>

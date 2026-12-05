@@ -35,6 +35,7 @@ function showTab(name) {
   if (name === "upload" && typeof loadUploadAccounts === "function") loadUploadAccounts();   // 重新整理後直接停在「上傳」分頁時，帳號區也要載入
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+document.querySelectorAll(".ttl a[data-go]").forEach(a => a.onclick = () => { showTab(a.dataset.go); window.scrollTo(0, 0); });
 
 // ───────── 對話框 ─────────
 function openModal(title, html) { $("#mTitle").textContent = title; $("#mBody").innerHTML = html; $("#modal").classList.remove("hidden"); }
@@ -766,7 +767,7 @@ async function checkUpdate(manual) {
     $("#doUp").onclick = async () => {
       $("#doUp").disabled = true; $("#doUp").textContent = "更新中…";
       const u = await api("/api/update", {}).catch(() => null);
-      if (u && u.updated) { toast("更新完成，重新啟動中…", 8000); setTimeout(() => location.reload(), 8000); }
+      if (u && u.updated) { toast("更新完成，重新啟動中…", 8000); setTimeout(() => hardReload(), 8000); }
     };
     if (manual) closeModal();
   } else if (manual) toast("已經是最新版 " + r.current);
