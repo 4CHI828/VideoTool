@@ -33,7 +33,7 @@ def main():
             sys.exit(1)
     if spec.get("playlist_auto") and "yt" in spec["targets"]:
         spec["playlist"] = auto_playlist(path, spec.get("watch_root", ""))
-    srt = make_subs(path) if spec.get("subs") and "yt" in spec["targets"] else None
+    srt = make_subs(path, spec.get("sub_model")) if spec.get("subs") and "yt" in spec["targets"] else None
     title = spec.get("title") or os.path.splitext(os.path.basename(path))[0]
     desc = spec.get("desc", "")
     tags = [t.strip() for t in (spec.get("tags") or "").replace("，", ",").split(",") if t.strip()]
@@ -82,20 +82,34 @@ def main():
     sys.exit(1 if failed == len(spec["targets"]) else 0)
 
 
-def make_subs(path):
-    """上傳前先用 NAS 上的語音辨識（SenseVoice／Qwen3）產生 SRT 字幕，找不到模型或失敗就不附字幕"""
+def make_subs(path, model=None):
+    """上傳前先用 NAS 上的語音辨識產生 SRT 字幕。model＝這個資料夾選的模型（空白＝SenseVoice）；
+    找不到模型、下載失敗或辨識失敗就不附字幕"""
     try:
         import whisper_engine as we
-        sv = next((k for k, v in we.MODELS.items() if v.get("kind") == "sense_voice"), None)
-        if sv and not we.find_model(sv):
-            # 先用 SenseVoice：還沒下載就先下載（約 230 MB，只會下載一次），下載好才辨識、才上傳
-            print("【字幕】還沒有 SenseVoice 語音模型，先下載（約 230 MB，只需要一次）…", flush=True)
+
+        def download(k):
+            mb = we.MODELS[k].get("mb", 0)
+            print(f"【字幕】還沒有模型「{k.split('（')[0]}」，先下載（約 {mb} MB，只需要一次）…", flush=True)
             subprocess.run([sys.executable, os.path.join(HERE, "video_tool.py"), "op", "model_download", "--json",
-                            json.dumps({"model": sv}, ensure_ascii=False)], stdin=subprocess.DEVNULL)
-        key = sv if sv and we.find_model(sv) else \
-            next((k for k, v in we.MODELS.items() if v.get("kind") == "qwen3" and we.find_model(k)), None)
+                            json.dumps({"model": k}, ensure_ascii=False)], stdin=subprocess.DEVNULL)
+
+        sv = next((k for k, v in we.MODELS.items() if v.get("kind") == "sense_voice"), None)
+        key = None
+        if model and model in we.MODELS and model != sv:
+            if not we.find_model(model):
+                download(model)
+            if we.find_model(model):
+                key = model
+            else:
+                print(f"⚠ 模型「{model.split('（')[0]}」下載失敗，改用 SenseVoice", flush=True)
         if not key:
-            print("⚠ SenseVoice 模型下載失敗（可到上方「🧠 模型」手動下載），這次不附字幕、影片照常上傳", flush=True)
+            if sv and not we.find_model(sv):
+                download(sv)
+            key = sv if sv and we.find_model(sv) else \
+                next((k for k, v in we.MODELS.items() if v.get("kind") == "qwen3" and we.find_model(k)), None)
+        if not key:
+            print("⚠ 語音模型下載失敗（可到上方「🧠 模型」手動下載），這次不附字幕、影片照常上傳", flush=True)
             return None
         print(f"【字幕】使用模型：{key.split('（')[0]}", flush=True)
         print("【字幕】先辨識語音產生字幕…", flush=True)

@@ -1244,6 +1244,8 @@ class H(BaseHTTPRequestHandler):
                             ent["playlist"] = w["playlist"].strip()[:150]
                         if w.get("subs"):
                             ent["subs"] = True
+                        if w.get("sub_model") in nas_models():       # 字幕用的模型（空白＝SenseVoice）
+                            ent["sub_model"] = w["sub_model"]
                         ent["minlen"] = max(0, min(600, int(w.get("minlen") if w.get("minlen") not in (None, "") else 3)))
                         ent["manual"] = bool(w.get("manual"))
                         ws.append(ent)
@@ -1687,11 +1689,24 @@ def watch_baseline(wd):
     return n
 
 
+def host_of(path):
+    """主播名稱：bililive-go「[時間][主播][標題]」取第二個括號；DouyinLiveRecorder「主播_2026-12-05_20-01-00(_001)」取日期前面的名稱；
+    都沒有就用所在資料夾名稱"""
+    p = Path(path)
+    tags = re.findall(r"\[([^\]]+)\]", p.stem)
+    if len(tags) >= 3:
+        return tags[1]
+    m = re.match(r"^(.+?)[_\- ]+\d{4}-\d{2}-\d{2}[ _T]\d{2}[-_:]\d{2}", p.stem)
+    if m and m[1].strip():
+        return m[1].strip()
+    return p.parent.name
+
+
 def name_parts(path):
     """從檔名取出 主播／直播標題／日期時間（bililive-go 和直播錄影的檔名：[2026-12-02 20-01-00][主播][標題]）"""
     stem = Path(path).stem
     tags = re.findall(r"\[([^\]]+)\]", stem)
-    host = tags[1] if len(tags) >= 3 else Path(path).parent.name
+    host = host_of(path)
     live_title = tags[2] if len(tags) >= 3 else ""
     m = re.search(r"(\d{4})-(\d{2})-(\d{2})[ _T](\d{2})[-_:](\d{2})", stem)
     if m:
@@ -1854,8 +1869,7 @@ def watch_scan_one(w, others):
                 log("錄影自動分割：", key)
         else:
             # 分組：同一個資料夾＋同一個主播（bililive-go 檔名是「[時間][主播][標題]」），不同主播放同一個資料夾也不會合在一起
-            tags = re.findall(r"\[([^\]]+)\]", f.stem)
-            host = tags[1] if len(tags) >= 3 else ""
+            host = host_of(f)
             groups.setdefault((str(f.parent), host), []).append((f, stable, mtime))
     # 自動上傳：同一個主播的片段都錄完，而且最後一個檔案已經過了 gap 沒有新檔，才算這場直播結束
     for k in [k for k in WATCH_PENDING if k[0] == wd]:
@@ -1907,7 +1921,7 @@ def watch_scan_one(w, others):
               "title": render_tpl(w.get("title") or tpl.get("title") or "{檔名}", parts),
               "desc": render_tpl(w.get("desc") or tpl.get("desc") or "", parts, 5000), "tags": w.get("tags") or "",
               "privacy": w.get("privacy") or st.get("watch_privacy", "public"), "playlist": w.get("playlist") or "",
-              "playlist_auto": not w.get("playlist"), "subs": bool(w.get("subs")),
+              "playlist_auto": not w.get("playlist"), "subs": bool(w.get("subs")), "sub_model": w.get("sub_model") or "",
               "watch_root": wd, "move_done": wd, "language": "zh-TW", "tid": 21, "folder": "VideoTool"}
         if len(parts) > 1:
             sp["parts"] = parts

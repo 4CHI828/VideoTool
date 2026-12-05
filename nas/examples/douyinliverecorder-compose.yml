@@ -1,0 +1,16 @@
+# DouyinLiveRecorder（可與 bililive-go 並存）。放到 /volume1/docker/douyinrecorder/ 後，
+# 用 Container Manager →「專案」→ 新增，選這個資料夾即可。
+# 1) 先在 ./config/URL_config.ini 一行放一個直播間網址
+# 2) ./config/config.ini 建議：視頻保存格式 = ts（中斷時檔案不會壞）
+# 3) 錄影存到 /volume1/recordings/DouyinLiveRecorder/（NAS 網頁版容器內是 /data/recordings/DouyinLiveRecorder），
+#    「錄影監看」選這個資料夾（含子資料夾），主播名稱會自動從檔名或資料夾取得
+services:
+  douyinliverecorder:
+    image: ihmily/douyin-live-recorder:latest
+    container_name: douyinliverecorder
+    restart: unless-stopped
+    environment:
+      - TZ=Asia/Taipei
+    volumes:
+      - ./config:/app/config
+      - /volume1/recordings/DouyinLiveRecorder:/app/downloads   # 放在 recordings 底下，NAS 網頁版看得到

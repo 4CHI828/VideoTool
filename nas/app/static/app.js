@@ -934,12 +934,14 @@ setInterval(loadLive, 30000);
 
 // ───────── 自動上傳（上傳分頁）─────────
 let AU_WS = null;
+let AU_MODELS = [];   // 字幕可選的模型（從 /api/models 讀）
 function fmtLeft(sec) { sec = Math.max(0, Math.round(sec)); const m = Math.floor(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} 小時 ${m % 60} 分` : `${m} 分 ${sec % 60} 秒`; }
 async function loadAutoUpload(full) {
   const box = $("#auPending"); if (!box) return;
   const r = await api("/api/autoupload").catch(() => null); if (!r) return;
   if (full || AU_WS === null) {
-    AU_WS = r.watches.filter(w => w.action === "upload").map(w => ({dir: w.dir, gap: w.gap || 30, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs, manual: !!w.manual}));
+    api("/api/models").then(m => { AU_MODELS = m.models || []; if (AU_WS) drawAuWS(); }).catch(() => {});
+    AU_WS = r.watches.filter(w => w.action === "upload").map(w => ({dir: w.dir, gap: w.gap || 30, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs, sub_model: w.sub_model || "", manual: !!w.manual}));
     $("#auOrder").value = r.up_order || "oldest";
     $("#auLimit").value = r.yt_limit ?? 6;
     $("#auToday").textContent = `今天已上傳 ${r.yt_today || 0} 支` + (r.yt_limit ? `／上限 ${r.yt_limit} 支` : "");
@@ -987,6 +989,12 @@ function auPreview(i) {
     box.innerHTML = `<div class="hint">預覽（${r.real ? "用這個資料夾最新的錄影" : "範例檔名"}：${esc(r.name)}）</div><div><b>標題：</b>${esc(r.title)}</div>${r.desc ? `<div style="white-space:pre-wrap"><b>說明：</b>${esc(r.desc)}</div>` : ""}` + r.warn.map(x => `<div class="mwarn">⚠ ${esc(x)}</div>`).join("");
   }, 400);
 }
+function auModelOpts(cur) {
+  const sv = (AU_MODELS.find(m => m.name.includes("SenseVoice")) || {}).name || "";
+  const sel = cur || sv;
+  const list = AU_MODELS.length ? AU_MODELS : (sv ? [{name: sv, installed: false}] : []);
+  return list.map(m => `<option value="${esc(m.name)}"${m.name === sel ? " selected" : ""}>${esc(m.name)}${m.installed ? "" : "（未下載，第一次會自動下載）"}</option>`).join("");
+}
 function drawAuWS() {
   const el = $("#auWList");
   el.innerHTML = AU_WS.length ? AU_WS.map((w, i) => `<div class="wrow"><span class="pathpick"><input data-i="${i}" class="wdir" value="${esc(w.dir)}" placeholder="選擇資料夾"><button data-pick="${i}">…</button></span>
@@ -997,7 +1005,8 @@ function drawAuWS() {
       <div class="wopts"><label>隱私<select data-p="${i}"><option value="">預設（公開）</option><option value="public"${w.privacy === "public" ? " selected" : ""}>公開</option><option value="unlisted"${w.privacy === "unlisted" ? " selected" : ""}>不公開（有連結的人）</option><option value="private"${w.privacy === "private" ? " selected" : ""}>私人</option></select></label>
         <label>標籤<input data-tg="${i}" value="${esc(w.tags || "")}" placeholder="用逗號分開"></label>
         <label>播放清單<input data-pl="${i}" value="${esc(w.playlist || "")}" placeholder="留空＝依主播名稱自動對應"></label>
-        <label class="chk"><input data-sb="${i}" type="checkbox"${w.subs ? " checked" : ""}> 上傳前先自動產生字幕（用 SenseVoice，沒有模型會先自動下載）</label>
+        <label class="chk"><input data-sb="${i}" type="checkbox"${w.subs ? " checked" : ""}> 上傳前先自動產生字幕（沒有模型會先自動下載）</label>
+        <label>字幕模型<select data-sm="${i}">${auModelOpts(w.sub_model)}</select></label>
         <label class="chk"><input data-mn="${i}" type="checkbox"${w.manual ? " checked" : ""}> 手動確認：錄完不自動上傳，我按「這場要上傳」才上傳</label>
         <label>短於<input data-ml="${i}" type="number" min="0" max="600" value="${w.minlen ?? 3}" style="width:60px">分鐘不上傳（0＝都上傳）</label></div>
       <div class="wprev" data-pv="${i}"></div>
@@ -1011,6 +1020,7 @@ function drawAuWS() {
   el.querySelectorAll("[data-tg]").forEach(x => x.onchange = () => AU_WS[+x.dataset.tg].tags = x.value);
   el.querySelectorAll("[data-pl]").forEach(x => x.onchange = () => AU_WS[+x.dataset.pl].playlist = x.value.trim());
   el.querySelectorAll("[data-sb]").forEach(x => x.onchange = () => AU_WS[+x.dataset.sb].subs = x.checked);
+  el.querySelectorAll("[data-sm]").forEach(x => x.onchange = () => AU_WS[+x.dataset.sm].sub_model = x.value);
   el.querySelectorAll("[data-mn]").forEach(x => x.onchange = () => AU_WS[+x.dataset.mn].manual = x.checked);
   el.querySelectorAll("[data-ml]").forEach(x => x.onchange = () => AU_WS[+x.dataset.ml].minlen = Math.max(0, +x.value || 0));
   AU_WS.forEach((_, i) => auPreview(i));
@@ -1021,10 +1031,10 @@ function drawAuWS() {
 }
 document.addEventListener("DOMContentLoaded", () => {
   if (!$("#auAdd")) return;
-  $("#auAdd").onclick = () => { AU_WS.push({dir: "", gap: 30, title: "", desc: "", privacy: "", tags: "", playlist: "", minlen: 3, subs: false, manual: false}); drawAuWS(); };
+  $("#auAdd").onclick = () => { AU_WS.push({dir: "", gap: 30, title: "", desc: "", privacy: "", tags: "", playlist: "", minlen: 3, subs: false, sub_model: "", manual: false}); drawAuWS(); };
   $("#auSave").onclick = auSaveAll;
   async function auSaveAll() {
-    const list = AU_WS.filter(w => w.dir).map(w => ({dir: w.dir, action: "upload", gap: w.gap, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs, manual: !!w.manual}));
+    const list = AU_WS.filter(w => w.dir).map(w => ({dir: w.dir, action: "upload", gap: w.gap, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs, sub_model: w.sub_model || "", manual: !!w.manual}));
     try {
       const r = await api("/api/settings", {watches: list, done_keep_days: +$("#auKeep").value || 0, up_order: $("#auOrder").value, yt_daily_limit: +$("#auLimit").value || 0, up_tpl: {title: $("#auTitle").value.trim(), desc: $("#auDesc").value}});
       toast(r.baseline ? `已儲存 ${list.length} 個資料夾。新加入資料夾裡現有的 ${r.baseline} 個錄影檔不會上傳，只上傳之後新錄的` : `已儲存（${list.length} 個資料夾）`, 7000);
