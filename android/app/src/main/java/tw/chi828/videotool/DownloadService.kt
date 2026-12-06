@@ -266,6 +266,21 @@ class DownloadService : Service() {
             spec.put("tool", job.tool).put("inputs", copies).put("names", JSONArray(job.names))
                 .put("opts", JSONObject(job.opts)).put("extra", extras)
         }
+        // 限時動態一定要登入：還沒登入就先告訴你，不用等下載失敗、再跑一輪內建瀏覽器
+        if (job.tool.isEmpty()) {
+            val need = Cookies.sites.firstOrNull { it.name == "Instagram" }
+            if (need != null && Regex("instagram\\.com/stories/", RegexOption.IGNORE_CASE).containsMatchIn(job.url)
+                && !Cookies.fileHas(this, need)) {
+                failCount.incrementAndGet()
+                Jobs.update(id) {
+                    it.copy(state = JobState.FAIL, status = "✘ 需要登入 Instagram", short = "需要登入",
+                        detail = "Instagram 的限時動態一定要登入才能下載。請到選單「登入網站」登入 Instagram；" +
+                            "登入視窗打不開的話，用「貼上電腦的 cookies」。完成後按這則的「重試」。")
+                }
+                dir.deleteRecursively()
+                return
+            }
+        }
         // 抖音分享頁已經沒有影片資料：直接走網頁介面，不用先跑一輪會失敗的舊流程
         var direct: Outcome? = null
         val douyinFirst = job.tool.isEmpty() && siteOf(job.url) == "douyin"
@@ -288,6 +303,16 @@ class DownloadService : Service() {
             }
         }
         var r = direct ?: if (cancel.exists()) Outcome(false, true, "", "", "", 0, "") else runEngine(id, spec, dir, cancel)
+        // 網路中斷：自動重試最多 3 次（同一個暫存資料夾，已下載的部分會續傳）
+        var tries = 0
+        while (direct == null && !r.done && !r.cancelled && r.short == "網路問題" && tries < 3 && !cancel.exists()) {
+            tries++
+            Jobs.update(id) { it.copy(status = "網路中斷，${tries * 5} 秒後第 $tries 次重試…", speed = "",
+                logs = it.logs + "（網路中斷，第 $tries 次重試）") }
+            try { Thread.sleep(tries * 5000L) } catch (_: InterruptedException) {}
+            if (cancel.exists()) break
+            r = runEngine(id, spec, dir, cancel)
+        }
         if (!r.done && !r.cancelled && siteOf(job.url) in browserSites && (Jobs.get(id)?.files?.isEmpty() != false)) {
             // 一般方式失敗 → 用內建瀏覽器打開頁面找影片（不用登入也看得到的內容）
             Jobs.update(id) {

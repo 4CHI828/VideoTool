@@ -23,6 +23,39 @@ object Cookies {
 
     fun file(ctx: Context) = File(ctx.filesDir, "home/cookies.txt")
 
+    /** 從電腦匯出貼過來的 cookies（Netscape 格式）。登入視窗每次存檔都會把它一起寫進 cookies.txt，不會被蓋掉 */
+    fun importFile(ctx: Context) = File(ctx.filesDir, "home/cookies_import.txt")
+
+    /** 匯入電腦匯出的 cookies.txt 內容，回傳匯入幾筆；格式不對回傳 0 */
+    fun importText(ctx: Context, text: String): Int {
+        val keep = ArrayList<String>()
+        for (raw in text.lines()) {
+            val line = raw.trim().removePrefix("#HttpOnly_").let { if (raw.trim().startsWith("#HttpOnly_")) it else raw.trim() }
+            if (line.isEmpty() || line.startsWith("#")) continue
+            val f = line.split("\t")
+            if (f.size >= 7 && f[0].contains(".") && f[5].isNotBlank()) keep.add(f.take(7).joinToString("\t"))
+        }
+        if (keep.isEmpty()) return 0
+        val old = importFile(ctx).takeIf { it.isFile }?.readLines().orEmpty()
+        val keys = keep.map { it.split("\t").let { f -> f[0] + "\t" + f[5] } }.toSet()
+        val merged = old.filter { l -> l.split("\t").let { f -> f.size >= 7 && (f[0] + "\t" + f[5]) !in keys } } + keep
+        importFile(ctx).apply { parentFile?.mkdirs() }.writeText(merged.joinToString("\n") + "\n")
+        export(ctx)
+        return keep.size
+    }
+
+    /** cookies.txt 裡有沒有這個網站真正的登入憑證 */
+    fun fileHas(ctx: Context, site: Site): Boolean = try {
+        file(ctx).readLines().any { l ->
+            val f = l.split("\t")
+            f.size >= 7 && site.domains.any { d -> f[0].contains(d) } && f[5] in site.auth && f[6].isNotBlank()
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    fun loggedIn(ctx: Context, site: Site) = loggedIn(site) || fileHas(ctx, site)
+
     fun export(ctx: Context) {
         val cm = CookieManager.getInstance()
         cm.flush()
@@ -44,6 +77,7 @@ object Cookies {
         }
         val f = file(ctx)
         f.parentFile?.mkdirs()
+        importFile(ctx).takeIf { it.isFile }?.let { sb.append(it.readText()) }
         f.writeText(sb.toString())
     }
 
@@ -62,5 +96,6 @@ object Cookies {
         CookieManager.getInstance().removeAllCookies(null)
         CookieManager.getInstance().flush()
         file(ctx).delete()
+        importFile(ctx).delete()
     }
 }

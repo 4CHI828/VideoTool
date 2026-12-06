@@ -140,6 +140,8 @@ fun MainScreen() {
     var menu by remember { mutableStateOf(false) }
     var showLogin by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+    var showImport by remember { mutableStateOf(false) }
+    var showNas by remember { mutableStateOf(false) }
     var showSubs by remember { mutableStateOf(false) }
     var showAuto by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
@@ -156,6 +158,7 @@ fun MainScreen() {
 
     var newVer by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { thread { Updater.check()?.let { newVer = it.second } } }
+    var updPct by remember { mutableStateOf(-1) }       // -1 沒在更新，0~100 下載中
 
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(Unit) {
@@ -171,6 +174,7 @@ fun MainScreen() {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "選單") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("登入網站") }, onClick = { menu = false; showLogin = true })
+                    DropdownMenuItem(text = { Text("交給 NAS 下載（設定）") }, onClick = { menu = false; showNas = true })
                     DropdownMenuItem(text = { Text("更新下載引擎") }, onClick = { menu = false; Actions.update(ctx) })
                     DropdownMenuItem(text = { Text("清除已完成") }, onClick = { menu = false; Jobs.clearFinished() })
                     DropdownMenuItem(text = { Text("下載紀錄") }, onClick = { menu = false; showHistory = true })
@@ -209,6 +213,11 @@ fun MainScreen() {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(onClick = { clipboard.getText()?.text?.let { input = it } }) { Text("貼上") }
                     Button(onClick = { Actions.submit(ctx, input); input = "" }, enabled = input.isNotBlank()) { Text("下載") }
+                    if (Nas.configured(ctx)) OutlinedButton(onClick = {
+                        val urls = Urls.extract(input)
+                        if (urls.isEmpty()) Actions.toast(ctx, "沒有找到網址")
+                        else { Nas.send(ctx, urls, fmt, vq, aq); input = "" }
+                    }, enabled = input.isNotBlank()) { Text("交給 NAS") }
                 }
             }
             item {
@@ -297,8 +306,10 @@ fun MainScreen() {
                         TextButton(onClick = {
                             showLogin = false
                             ctx.startActivity(Intent(ctx, LoginActivity::class.java).putExtra("url", s.url).putExtra("name", s.name))
-                        }) { Text(s.name + if (Cookies.loggedIn(s)) "　✔ 已登入" else "") }
+                        }) { Text(s.name + if (Cookies.loggedIn(ctx, s)) "　✔ 已登入" else "") }
                     }
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedButton(onClick = { showLogin = false; showImport = true }) { Text("登入視窗打不開？貼上電腦的 cookies") }
                 }
             },
             confirmButton = { TextButton(onClick = { showLogin = false }) { Text("關閉") } },
@@ -308,6 +319,8 @@ fun MainScreen() {
         )
     }
 
+    if (showImport) CookieImportDialog(ctx) { showImport = false }
+    if (showNas) NasDialog(ctx) { showNas = false }
     if (showSubs) SubscriptionDialog(ctx) { showSubs = false }
     if (showAuto) AutoUploadDialog(ctx) { showAuto = false }
     if (showHistory) HistoryDialog { showHistory = false }
@@ -357,20 +370,32 @@ fun MainScreen() {
 
     newVer?.let { v ->
         AlertDialog(
-            onDismissRequest = { newVer = null },
+            onDismissRequest = { if (updPct < 0) newVer = null },
             title = { Text("有新版 $v") },
-            text = { Text("目前是 ${BuildConfig.VERSION_NAME}。按「下載」用瀏覽器下載新版 APK，下載完點開安裝（直接覆蓋，不用先移除）。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    newVer = null
-                    try {
-                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.APK_URL + "?v=" + v))
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    } catch (_: Throwable) {
-                    }
-                }) { Text("下載") }
+            text = {
+                Text(if (updPct >= 0) "下載中… $updPct%\n下載完會自動跳出安裝畫面，按「安裝」就會直接覆蓋更新。"
+                     else "目前是 ${BuildConfig.VERSION_NAME}。按「立即更新」在 App 裡下載並安裝（直接覆蓋，不用先移除）。第一次要先允許「安裝未知的應用程式」。")
             },
-            dismissButton = { TextButton(onClick = { newVer = null }) { Text("以後再說") } }
+            confirmButton = {
+                TextButton(enabled = updPct < 0, onClick = {
+                    updPct = 0
+                    thread {
+                        val f = Updater.download(ctx, v) { updPct = it }
+                        updPct = -1
+                        if (f == null) {
+                            Actions.toast(ctx, "下載失敗，請檢查網路後再試")
+                        } else {
+                            newVer = null
+                            try {
+                                if (!Updater.install(ctx, f)) Actions.toast(ctx, "請先允許安裝，回到 App 後再按一次「檢查 App 更新」")
+                            } catch (_: Throwable) {
+                                Actions.toast(ctx, "無法開啟安裝畫面")
+                            }
+                        }
+                    }
+                }) { Text("立即更新") }
+            },
+            dismissButton = { TextButton(enabled = updPct < 0, onClick = { newVer = null }) { Text("以後再說") } }
         )
     }
 
