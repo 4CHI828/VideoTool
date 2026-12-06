@@ -33,6 +33,20 @@ import androidx.activity.addCallback
 class LoginActivity : ComponentActivity() {
     private var web: WebView? = null
     private var loadMsg by mutableStateOf("")
+    private var desktop by mutableStateOf(false)
+    private var baseUa = ""
+
+    /** 手機版網頁一直白畫面的網站（Instagram 等）改用「電腦版」的瀏覽器身分載入 */
+    private fun applyUa(w: WebView) {
+        val ver = Regex("Chrome/[\\d.]+").find(baseUa)?.value ?: "Chrome/120.0.0.0"
+        w.settings.userAgentString =
+            if (desktop) "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) $ver Safari/537.36" else baseUa
+        w.settings.useWideViewPort = true
+        w.settings.loadWithOverviewMode = true
+        w.settings.setSupportZoom(true)
+        w.settings.builtInZoomControls = true
+        w.settings.displayZoomControls = false
+    }
 
     @OptIn(ExperimentalMaterial3Api::class)
     @SuppressLint("SetJavaScriptEnabled")
@@ -41,6 +55,7 @@ class LoginActivity : ComponentActivity() {
         enableEdgeToEdge()
         val url = intent.getStringExtra("url") ?: "https://m.youtube.com/"
         val name = intent.getStringExtra("name") ?: ""
+        desktop = url.contains("instagram.com") || url.contains("threads.")
         onBackPressedDispatcher.addCallback(this) {
             val w = web
             if (w != null && w.canGoBack()) w.goBack() else finishLogin()
@@ -51,6 +66,10 @@ class LoginActivity : ComponentActivity() {
                     TopAppBar(
                         title = { Text("登入 $name") },
                         actions = {
+                            TextButton(onClick = { desktop = !desktop; web?.let { applyUa(it); it.reload() } }) {
+                                Text(if (desktop) "改手機版" else "改電腦版")
+                            }
+                            TextButton(onClick = { web?.reload() }) { Text("重新整理") }
                             TextButton(onClick = { finishLogin() }) { Text("完成") }
                         }
                     )
@@ -73,9 +92,10 @@ class LoginActivity : ComponentActivity() {
                                 settings.loadWithOverviewMode = true
                                 settings.useWideViewPort = true
                                 // 去掉 WebView 的標記，避免 Google 等網站不讓內嵌瀏覽器登入
-                                settings.userAgentString = settings.userAgentString
+                                baseUa = settings.userAgentString
                                     .replace("; wv", "")
                                     .replace(Regex("Version/\\d+\\.\\d+ "), "")
+                                applyUa(this)
                                 CookieManager.getInstance().setAcceptCookie(true)
                                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                                 webChromeClient = WebChromeClient()
