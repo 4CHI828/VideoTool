@@ -132,3 +132,24 @@ video#sPreview{max-width:100%;max-height:340px;margin:6px 0;border-radius:6px;ba
 .panel .row>label{display:flex;flex-direction:row;align-items:center;gap:6px;flex-wrap:wrap}
 
 .ttl a[data-go]{cursor:pointer;border-radius:4px;padding:0 2px}.ttl a[data-go]:hover{color:#fff;text-decoration:underline;background:rgba(255,255,255,.12)}
+
+/* 上傳頁：可折疊面板、資料夾卡片、記錄移除 */
+details.fold{padding:0}
+details.fold>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:12px 14px;border-radius:12px;user-select:none}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary::before{content:"▸";color:var(--accent);font-size:15px;transition:transform .15s;display:inline-block}
+details.fold[open]>summary::before{transform:rotate(90deg)}
+details.fold>summary:hover{background:rgba(127,127,127,.08)}
+details.fold>summary h3{margin:0;padding:0;border:0;font-size:16px}
+details.fold>summary small{color:#888;font-weight:normal;font-size:12.5px;margin-left:6px}
+details.fold[open]>summary{border-bottom:1px solid var(--line);border-bottom-left-radius:0;border-bottom-right-radius:0}
+details.fold>.pbody{padding:12px 14px 14px}
+.wrow.wcard{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:10px;background:rgba(127,127,127,.05);gap:8px 10px}
+.wcard .wno{width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-size:13px;display:flex;align-items:center;justify-content:center;flex:none}
+.wcard .wtpl{margin-top:2px}
+.wcard .wtpl summary{padding:4px 0}
+#auAdd{border-style:dashed;margin:2px 0 12px;padding:6px 14px}
+.subm{display:inline-flex;align-items:center;gap:6px;font-size:13px}.subm.hidden{display:none}
+.au-hhead{display:flex;align-items:center;justify-content:space-between;margin:10px 0 4px}
+.au-h{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.au-x{padding:0 6px;font-size:12px;line-height:20px;color:#999;border:0;background:none;cursor:pointer}.au-x:hover{color:#e53935}

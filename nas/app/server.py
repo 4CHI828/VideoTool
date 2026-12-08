@@ -702,6 +702,9 @@ def add_jobs(body):
                   "tags": body.get("tags") or "", "privacy": body.get("privacy") or "unlisted",
                   "playlist": body.get("playlist") or "", "tid": body.get("tid") or 21, "folder": body.get("folder") or "VideoTool",
                   "language": body.get("language", "zh-TW")}
+            if body.get("subs") and "yt" in targets:          # 上傳前先產生字幕，產生完跟影片一起上傳
+                sp["subs"] = True
+                sp["sub_model"] = body.get("sub_model") or ""
             ids.append(new_job("upload", f"上傳 {Path(src).name} → {'、'.join({'yt': 'YouTube', 'drive': '雲端硬碟', 'bili': 'B 站'}[x] for x in targets)}", sp)["id"])
         return ids
     if t == "split":
@@ -1086,6 +1089,16 @@ class H(BaseHTTPRequestHandler):
                 if left == 0:
                     warn.append("YouTube 今天的上傳額度已用完，新的上傳會等額度重置後自動重試")
                 return self.ok({"title": title, "desc": desc, "warn": warn, "real": real, "name": Path(sample).name})
+            if path == "/api/autoupload/hist":                   # 移除自動上傳記錄：單筆（t＝時間）或全部
+                h = _jload(AUTO_HIST, [])
+                if b.get("act") == "clear":
+                    h = []
+                elif b.get("act") == "remove":
+                    h = [x for x in h if abs(float(x.get("t", 0)) - float(b.get("t") or 0)) > 1e-6]
+                else:
+                    return self.fail("參數不對", 400)
+                _jsave(AUTO_HIST, h)
+                return self.ok({"left": len(h)})
             if path == "/api/autoupload/act":
                 key = (b.get("folder") or "", b.get("hkey") or "")
                 act = b.get("act")

@@ -569,7 +569,8 @@ async function startUpload() {
   try {
     await api("/api/jobs", {type: "upload", files, targets, title: $("#uTitle").value.trim(), desc: $("#uDesc").value,
       tags: $("#uTags").value, privacy: $("#uPriv").value, playlist: $("#uPlaylist").value.trim(), language: $("#uLang").value,
-      folder: $("#uFolder").value.trim(), tid: +$("#uTid").value});
+      folder: $("#uFolder").value.trim(), tid: +$("#uTid").value,
+      subs: $("#uSubs").checked && targets.includes("yt"), sub_model: $("#uSubModel").value});
     toast(files.length > 1 ? `已加入 ${files.length} 個上傳工作` : "已加入工作：上傳"); jobsIntoView();
   } catch (e) { toast(e.message); }
 }
@@ -940,7 +941,7 @@ async function loadAutoUpload(full) {
   const box = $("#auPending"); if (!box) return;
   const r = await api("/api/autoupload").catch(() => null); if (!r) return;
   if (full || AU_WS === null) {
-    api("/api/models").then(m => { AU_MODELS = m.models || []; if (AU_WS) drawAuWS(); }).catch(() => {});
+    api("/api/models").then(m => { AU_MODELS = m.models || []; fillUSubModel(); if (AU_WS) drawAuWS(); }).catch(() => {});
     AU_WS = r.watches.filter(w => w.action === "upload").map(w => ({dir: w.dir, gap: w.gap || 30, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs, sub_model: w.sub_model || "", manual: !!w.manual}));
     $("#auOrder").value = r.up_order || "oldest";
     $("#auLimit").value = r.yt_limit ?? 6;
@@ -976,9 +977,16 @@ async function loadAutoUpload(full) {
       setTimeout(() => loadAutoUpload(false), 1500);
     } catch (e) { toast(e.message); }
   });
-  $("#auHist").innerHTML = r.history.length ? `<div class="hint" style="margin-top:8px">最近自動上傳</div>` + r.history.map(x =>
-    `<div class="au-h">${new Date(x.t * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"})}　${x.state === "done" ? "✔" : x.state === "skip" ? "⏭" : "✘"} ${esc(x.title.replace(/^自動(合併 \d+ 段並)?上傳 YouTube：/, ""))}　${(x.links || []).map(u => `<span class="cp" data-cp="${esc(u)}" title="點一下複製">${esc(u)}</span>`).join(" ")}${x.state !== "done" ? `<small class="hint">　${esc(x.status)}</small>` : ""}</div>`).join("") : "";
+  $("#auHist").innerHTML = r.history.length ? `<div class="au-hhead"><span class="hint">最近自動上傳</span><button class="ghost" data-hclear="1" title="清除下面全部記錄（不會刪除 YouTube 上的影片）">🗑 清除全部記錄</button></div>` + r.history.map(x =>
+    `<div class="au-h"><button class="ghost au-x" data-hrm="${x.t}" title="移除這筆記錄">✕</button>${new Date(x.t * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"})}　${x.state === "done" ? "✔" : x.state === "skip" ? "⏭" : "✘"} ${esc(x.title.replace(/^自動(合併 \d+ 段並)?上傳 YouTube：/, ""))}　${(x.links || []).map(u => `<span class="cp" data-cp="${esc(u)}" title="點一下複製">${esc(u)}</span>`).join(" ")}${x.state !== "done" ? `<small class="hint">　${esc(x.status)}</small>` : ""}</div>`).join("") : "";
 }
+document.addEventListener("click", async e => {      // 移除自動上傳記錄
+  const rm = e.target.closest("[data-hrm]"), cl = e.target.closest("[data-hclear]");
+  if (!rm && !cl) return;
+  if (cl && !confirm("清除全部自動上傳記錄？（只清掉這個清單，不會刪除 YouTube 上的影片或檔案）")) return;
+  try { await api("/api/autoupload/hist", rm ? {act: "remove", t: +rm.dataset.hrm} : {act: "clear"}); toast(rm ? "已移除這筆記錄" : "已清除全部記錄"); loadAutoUpload(false); }
+  catch (err) { toast(err.message); }
+});
 const _auT = {};
 function auPreview(i) {
   clearTimeout(_auT[i]);
@@ -989,6 +997,10 @@ function auPreview(i) {
     box.innerHTML = `<div class="hint">預覽（${r.real ? "用這個資料夾最新的錄影" : "範例檔名"}：${esc(r.name)}）</div><div><b>標題：</b>${esc(r.title)}</div>${r.desc ? `<div style="white-space:pre-wrap"><b>說明：</b>${esc(r.desc)}</div>` : ""}` + r.warn.map(x => `<div class="mwarn">⚠ ${esc(x)}</div>`).join("");
   }, 400);
 }
+function fillUSubModel() {
+  const sel = $("#uSubModel"); if (!sel) return;
+  const cur = sel.value; sel.innerHTML = auModelOpts(cur);
+}
 function auModelOpts(cur) {
   const sv = (AU_MODELS.find(m => m.name.includes("SenseVoice")) || {}).name || "";
   const sel = cur || sv;
@@ -997,8 +1009,8 @@ function auModelOpts(cur) {
 }
 function drawAuWS() {
   const el = $("#auWList");
-  el.innerHTML = AU_WS.length ? AU_WS.map((w, i) => `<div class="wrow"><span class="pathpick"><input data-i="${i}" class="wdir" value="${esc(w.dir)}" placeholder="選擇資料夾"><button data-pick="${i}">…</button></span>
-    <label class="wgap">直播結束判定<input data-g="${i}" type="number" min="1" max="720" value="${w.gap}">分鐘</label><button data-del="${i}" title="移除這個資料夾">✕</button>
+  el.innerHTML = AU_WS.length ? AU_WS.map((w, i) => `<div class="wrow wcard"><div class="wno">${i + 1}</div><span class="pathpick"><input data-i="${i}" class="wdir" value="${esc(w.dir)}" placeholder="選擇資料夾"><button data-pick="${i}">📁 選擇</button></span>
+    <label class="wgap">直播結束判定<input data-g="${i}" type="number" min="1" max="720" value="${w.gap}">分鐘</label><button class="ghost" data-del="${i}" title="移除這個資料夾（不會刪除檔案）">✕ 移除</button>
     <details class="wtpl"${w.title || w.desc || w.privacy || w.tags || w.playlist ? " open" : ""}><summary>這個資料夾自己的設定${w.title || w.desc || w.privacy || w.tags || w.playlist ? "（已設定）" : "（留空＝用共用設定）"}</summary>
       <input data-t="${i}" value="${esc(w.title || "")}" placeholder="標題範本，例如 【{主播}】{日期} 直播" style="width:100%">
       <textarea data-d="${i}" rows="3" placeholder="說明範本（可用 {檔名} {主播} {標題} {日期} {時間} {片段數}）" style="width:100%">${esc(w.desc || "")}</textarea>
@@ -1011,7 +1023,8 @@ function drawAuWS() {
         <label>短於<input data-ml="${i}" type="number" min="0" max="600" value="${w.minlen ?? 3}" style="width:60px">分鐘不上傳（0＝都上傳）</label></div>
       <div class="wprev" data-pv="${i}"></div>
       <div class="row"><button class="accent" data-sv="${i}">💾 儲存這個資料夾的設定</button></div></details></div>`).join("")
-    : `<div class="empty">還沒有設定資料夾</div>`;
+    : `<div class="empty">還沒有設定資料夾，按下面「＋ 新增資料夾」。可以設定很多個，每個資料夾各自有標題、隱私、字幕等設定。</div>`;
+  const cnt = $("#auCount"); if (cnt) cnt.textContent = AU_WS.length ? `已設定 ${AU_WS.length} 個資料夾` : "資料夾有新錄影就上傳到 YouTube";
   el.querySelectorAll(".wdir").forEach(x => x.onchange = () => AU_WS[+x.dataset.i].dir = x.value.trim());
   el.querySelectorAll("[data-g]").forEach(x => x.onchange = () => AU_WS[+x.dataset.g].gap = +x.value || 30);
   el.querySelectorAll("[data-t]").forEach(x => x.oninput = () => { AU_WS[+x.dataset.t].title = x.value; auPreview(+x.dataset.t); });
@@ -1031,7 +1044,20 @@ function drawAuWS() {
 }
 document.addEventListener("DOMContentLoaded", () => {
   if (!$("#auAdd")) return;
-  $("#auAdd").onclick = () => { AU_WS.push({dir: "", gap: 30, title: "", desc: "", privacy: "", tags: "", playlist: "", minlen: 3, subs: false, sub_model: "", manual: false}); drawAuWS(); };
+  $("#auAdd").onclick = async () => {
+    AU_WS.push({dir: "", gap: 30, title: "", desc: "", privacy: "", tags: "", playlist: "", minlen: 3, subs: false, sub_model: "", manual: false}); drawAuWS();
+    const d = await browse({mode: "folder", title: "選擇要自動上傳的資料夾"});
+    if (d) { AU_WS[AU_WS.length - 1].dir = d; drawAuWS(); }
+  };
+  // 折疊面板：記住你上次展開／收起的狀態；② 和 ④ 預設收起
+  document.querySelectorAll("#tab-upload details.fold").forEach(d => {
+    let saved = null; try { saved = localStorage.getItem("fold_" + d.dataset.fold); } catch (e) {}
+    if (saved === "1") d.open = true; else if (saved === "0") d.open = false;
+    d.addEventListener("toggle", () => { try { localStorage.setItem("fold_" + d.dataset.fold, d.open ? "1" : "0"); } catch (e) {} });
+  });
+  const us = $("#uSubs"), ub = $("#uYt");
+  const syncSubs = () => $("#uSubModelBox").classList.toggle("hidden", !(us.checked && ub.checked));
+  if (us) { us.onchange = syncSubs; ub.addEventListener("change", syncSubs); syncSubs(); }
   $("#auSave").onclick = auSaveAll;
   async function auSaveAll() {
     const list = AU_WS.filter(w => w.dir).map(w => ({dir: w.dir, action: "upload", gap: w.gap, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs, sub_model: w.sub_model || "", manual: !!w.manual}));
