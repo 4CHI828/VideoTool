@@ -153,3 +153,26 @@ details.fold>.pbody{padding:12px 14px 14px}
 .au-hhead{display:flex;align-items:center;justify-content:space-between;margin:10px 0 4px}
 .au-h{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
 .au-x{padding:0 6px;font-size:12px;line-height:20px;color:#999;border:0;background:none;cursor:pointer}.au-x:hover{color:#e53935}
+
+/* 上傳頁顏色區分：四個區塊各一個顏色，狀態用顏色標示 */
+#tab-upload details.fold[data-fold=u1]{border-left:4px solid #3b82f6}
+#tab-upload details.fold[data-fold=u2]{border-left:4px solid #a855f7}
+#tab-upload details.fold[data-fold=u3]{border-left:4px solid #10b981}
+#tab-upload details.fold[data-fold=u4]{border-left:4px solid #f59e0b}
+details.fold[data-fold=u1]>summary h3{color:#3b82f6}
+details.fold[data-fold=u2]>summary h3{color:#a855f7}
+details.fold[data-fold=u3]>summary h3{color:#10b981}
+details.fold[data-fold=u4]>summary h3{color:#f59e0b}
+details.fold[data-fold=u1]>summary::before{color:#3b82f6}details.fold[data-fold=u2]>summary::before{color:#a855f7}
+details.fold[data-fold=u3]>summary::before{color:#10b981}details.fold[data-fold=u4]>summary::before{color:#f59e0b}
+.wcard .wno{background:#a855f7}
+.au-p{border-left:4px solid var(--line)}
+.au-p.st-rec{border-left-color:#e53935;background:rgba(229,57,53,.07)}
+.au-p.st-wait{border-left-color:#10b981;background:rgba(16,185,129,.07)}
+.au-p.st-manual{border-left-color:#3b82f6;background:rgba(59,130,246,.07)}
+.au-p.st-retry{border-left-color:#f59e0b;background:rgba(245,158,11,.09)}
+.tag-rec{color:#e53935;font-weight:600}
+.au-h{border-left:3px solid transparent;padding-left:6px}
+.au-h.st-ok{border-left-color:#10b981}
+.au-h.st-skip{border-left-color:#9ca3af;color:#888}
+.au-h.st-bad{border-left-color:#e53935;background:rgba(229,57,53,.06)}

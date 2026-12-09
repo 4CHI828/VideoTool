@@ -1,5 +1,6 @@
 """NAS 網頁版的上傳工作：讀一個 JSON 規格檔，依序上傳到 YouTube／Google 雲端硬碟／B 站。
 進度用和其他工作一樣的 @@PROGRESS 行輸出，網頁就能顯示分色進度。"""
+import fcntl
 import glob
 import json
 import os
@@ -10,6 +11,23 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import uploaders as U  # noqa: E402
+
+
+_LOCKS = []
+
+
+def phase(name, lock=None, wait_msg=""):
+    """告訴網頁版現在做到哪（讓排程知道可以開始下一支）；lock 是跨工作的鎖：字幕、上傳各自一次只做一個"""
+    print(f"@@PHASE {name}", flush=True)
+    if lock:
+        f = open(f"/tmp/vt_{lock}.lock", "w")
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print(wait_msg, flush=True)
+            fcntl.flock(f, fcntl.LOCK_EX)
+        _LOCKS.append(f)             # 一直握著到工作結束（程式結束會自動放開）
+    return f if lock else None
 
 
 def main():
@@ -28,12 +46,18 @@ def main():
 
     path = spec["path"]
     parts = spec.get("parts") or []
+    phase("merge")
     if parts:
         if not merge_parts(parts, path):
             sys.exit(1)
     if spec.get("playlist_auto") and "yt" in spec["targets"]:
         spec["playlist"] = auto_playlist(path, spec.get("watch_root", ""))
-    srt = make_subs(path, spec.get("sub_model")) if spec.get("subs") and "yt" in spec["targets"] else None
+    srt = None
+    if spec.get("subs") and "yt" in spec["targets"]:
+        phase("sub", "subs", "（前一支還在產生字幕，排隊等它做完）")
+        srt = make_subs(path, spec.get("sub_model"))
+        _LOCKS.pop().close()                       # 字幕做完就放開，下一支可以開始轉字幕
+    phase("up", "up", "（前一支還在上傳，排隊等它傳完）")
     title = spec.get("title") or os.path.splitext(os.path.basename(path))[0]
     desc = spec.get("desc", "")
     tags = [t.strip() for t in (spec.get("tags") or "").replace("，", ",").split(",") if t.strip()]

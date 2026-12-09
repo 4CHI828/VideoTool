@@ -956,15 +956,15 @@ async function loadAutoUpload(full) {
   if (!r.watches.length) h += `<div class="empty">還沒有設定自動上傳的資料夾</div>`;
   else if (!r.pending.length) h += `<div class="empty">目前沒有等待上傳的直播</div>`;
   r.pending.forEach((p, i) => {
-    h += `<div class="au-p"><div class="au-info"><b>${esc(p.host)}</b>　${p.parts} 個片段，${human(p.size)}　` + (p.recording
-      ? `<span style="color:#e53935">● 還在錄影中</span>` + (p.want ? `　<span class="c-left">✅ 已標記：錄完就上傳</span>`
+    h += `<div class="au-p ${p.recording ? "st-rec" : p.manual ? "st-manual" : "st-wait"}"><div class="au-info"><b>${esc(p.host)}</b>　${p.parts} 個片段，${human(p.size)}　` + (p.recording
+      ? `<span class="tag tag-rec">● 還在錄影中</span>` + (p.want ? `　<span class="c-left">✅ 已標記：錄完就上傳</span>`
         : p.manual ? `　<span class="c-left">⏸ 錄完不會自動上傳（手動確認）</span>`
         : `　<span class="c-left">✅ 錄完後會自動上傳（再等 ${Math.round((p.gap || 1800) / 60)} 分鐘沒新檔）</span>`)
       : p.manual ? `<span class="c-left">錄完了，等你確認</span>（要上傳請按右邊的「這場要上傳」）`
       : `<span class="c-left">${fmtLeft(p.left)}後開始${p.parts > 1 ? "合併並" : ""}上傳</span>（${Math.round(p.gap / 60)} 分鐘沒有新錄影就當作直播結束）`)
       + `</div><span class="au-act">${p.recording ? (p.want ? "" : `<button class="accent" data-au="want" data-i="${i}">這場要上傳</button>`) : `<button class="accent" data-au="now" data-i="${i}">⬆ ${p.manual ? "這場要上傳" : "立即上傳"}</button>`}<button data-au="skip" data-i="${i}">這場不上傳</button></span></div>`;
   });
-  for (const q of r.retry) h += `<div class="au-p">⏳ ${esc(q.title)}：YouTube 額度用完，${new Date(q.at * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"})} 自動重試</div>`;
+  for (const q of r.retry) h += `<div class="au-p st-retry">⏳ ${esc(q.title)}：YouTube 額度用完，${new Date(q.at * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"})} 自動重試</div>`;
   box.innerHTML = h;
   box.querySelectorAll("[data-au]").forEach(b => b.onclick = async () => {
     const p = r.pending[+b.dataset.i], act = b.dataset.au;
@@ -978,7 +978,7 @@ async function loadAutoUpload(full) {
     } catch (e) { toast(e.message); }
   });
   $("#auHist").innerHTML = r.history.length ? `<div class="au-hhead"><span class="hint">最近自動上傳</span><button class="ghost" data-hclear="1" title="清除下面全部記錄（不會刪除 YouTube 上的影片）">🗑 清除全部記錄</button></div>` + r.history.map(x =>
-    `<div class="au-h"><button class="ghost au-x" data-hrm="${x.t}" title="移除這筆記錄">✕</button>${new Date(x.t * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"})}　${x.state === "done" ? "✔" : x.state === "skip" ? "⏭" : "✘"} ${esc(x.title.replace(/^自動(合併 \d+ 段並)?上傳 YouTube：/, ""))}　${(x.links || []).map(u => `<span class="cp" data-cp="${esc(u)}" title="點一下複製">${esc(u)}</span>`).join(" ")}${x.state !== "done" ? `<small class="hint">　${esc(x.status)}</small>` : ""}</div>`).join("") : "";
+    `<div class="au-h st-${x.state === "done" ? "ok" : x.state === "skip" ? "skip" : "bad"}"><button class="ghost au-x" data-hrm="${x.t}" title="移除這筆記錄">✕</button>${new Date(x.t * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"})}　${x.state === "done" ? "✔" : x.state === "skip" ? "⏭" : "✘"} ${esc(x.title.replace(/^自動(合併 \d+ 段並)?上傳 YouTube：/, ""))}　${(x.links || []).map(u => `<span class="cp" data-cp="${esc(u)}" title="點一下複製">${esc(u)}</span>`).join(" ")}${x.state !== "done" ? `<small class="hint">　${esc(x.status)}</small>` : ""}</div>`).join("") : "";
 }
 document.addEventListener("click", async e => {      // 移除自動上傳記錄
   const rm = e.target.closest("[data-hrm]"), cl = e.target.closest("[data-hclear]");

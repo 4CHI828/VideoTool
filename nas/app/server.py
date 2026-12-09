@@ -386,6 +386,10 @@ def run_job(j):
             if line.startswith("@@QUOTA"):
                 j["_quota"] = True
                 continue
+            if line.startswith("@@PHASE"):                   # 上傳工作目前做到哪（merge 合併／sub 字幕／up 上傳），排程用
+                j["phase"] = line.split()[1] if len(line.split()) > 1 else ""
+                WAKE.set()
+                continue
             if line.startswith("@@PROGRESS"):
                 f = line.split()
                 if len(f) >= 5:
@@ -560,10 +564,13 @@ def scheduler():
             elif j["kind"] in ("expand", "record"):
                 pass                                 # 直播錄影一開播就要錄，不排隊
             elif j["kind"] == "upload":
-                if any(r["kind"] == "upload" for r in running):
+                # 字幕和上傳分開排隊：前一支還在轉字幕時，下一支就可以開始（最多同時 2 支；字幕、上傳各自一次只做一個）
+                ru = [r for r in running if r["kind"] == "upload"]
+                if ru and (len(ru) >= 2 or any(r.get("phase") != "sub" for r in ru)):
                     continue
                 lim = int(st.get("yt_daily_limit", 6) or 0)
-                if lim and "yt" in (j["spec"].get("targets") or []) and _jload(STATS_FILE, {}).get(yt_day(), 0) >= lim:
+                inflight = sum(1 for r in ru if "yt" in (r["spec"].get("targets") or []))
+                if lim and "yt" in (j["spec"].get("targets") or []) and _jload(STATS_FILE, {}).get(yt_day(), 0) + inflight >= lim:
                     j["retry_at"] = yt_next_reset()          # 今天已傳到上限：等 YouTube 額度重置後自動上傳，不浪費重試
                     j["status"] = f"⏳ 今天已上傳 {lim} 支（上限），" + time.strftime("%m/%d %H:%M", time.localtime(j["retry_at"])) + " 自動上傳"
                     touch(j, True)
