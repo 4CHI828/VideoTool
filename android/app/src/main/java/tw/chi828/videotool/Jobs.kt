@@ -40,6 +40,8 @@ fun clock(ms: Long): String {
 
 object Jobs {
     val list = MutableStateFlow<List<Job>>(emptyList())
+    /** 暫停佇列：正在跑的繼續，等待中的先不開始 */
+    val paused = MutableStateFlow(false)
     private val nextId = AtomicInteger(1)
 
     fun add(url: String, fmt: String, vq: String, aq: String, title: String? = null): Job? {

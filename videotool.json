@@ -1,10 +1,10 @@
 {
-  "version": "2026-12-09 09:15",
+  "version": "2026-12-10 18:45",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "d2035ed766f5fd18a8dfeb7884129cadc1da2305b8e29ec88321a8e71dfcf36c",
-  "size": 13271786,
-  "notes": "上傳分頁可折疊並加顏色、上傳前自動產生字幕、移除已完成"
+  "sha256": "361f5fafb088cfb3caf4dccd6ab2fa2b78f7448c5e45f7d74bcf3a71cd93c68f",
+  "size": 13273347,
+  "notes": "上傳字幕可先檢查修改、字體 A−/A+、NAS 上傳自動重試與上傳時段"
 }

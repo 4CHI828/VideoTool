@@ -47,6 +47,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -71,7 +74,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme(colorScheme = appColors()) { MainScreen() }
+            val dens = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(dens.density, dens.fontScale * UiPrefs.fontScale)) {
+                MaterialTheme(colorScheme = appColors()) { MainScreen() }
+            }
         }
         if (savedInstanceState == null) handleShare(intent)
     }
@@ -171,11 +177,19 @@ fun MainScreen() {
         TopAppBar(
             title = { Text("奇奇828 影片工具") },
             actions = {
+                TextButton(onClick = { UiPrefs.setFont(ctx, UiPrefs.fontScale - 0.1f) }) { Text("A−") }
+                TextButton(onClick = { UiPrefs.setFont(ctx, UiPrefs.fontScale + 0.1f) }) { Text("A+") }
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "選單") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("登入網站") }, onClick = { menu = false; showLogin = true })
                     DropdownMenuItem(text = { Text("交給 NAS 下載（設定）") }, onClick = { menu = false; showNas = true })
                     DropdownMenuItem(text = { Text("更新下載引擎") }, onClick = { menu = false; Actions.update(ctx) })
+                    val paused by Jobs.paused.collectAsState()
+                    DropdownMenuItem(text = { Text(if (paused) "繼續佇列" else "暫停佇列") }, onClick = {
+                        menu = false
+                        Jobs.paused.value = !paused
+                        if (paused) ContextCompat.startForegroundService(ctx, Intent(ctx, DownloadService::class.java))
+                    })
                     DropdownMenuItem(text = { Text("清除已完成") }, onClick = { menu = false; Jobs.clearFinished() })
                     DropdownMenuItem(text = { Text("下載紀錄") }, onClick = { menu = false; showHistory = true })
                     DropdownMenuItem(text = { Text("訂閱頻道") }, onClick = { menu = false; showSubs = true })

@@ -19,8 +19,16 @@ object UiPrefs {
     var lang by mutableStateOf("system")        // system / zh / en
         private set
 
+    var fontScale by mutableStateOf(1f)         // 字體 A− / A+
+
+    fun setFont(ctx: Context, v: Float) {
+        fontScale = v.coerceIn(0.8f, 1.6f)
+        ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putFloat("font_scale", fontScale).apply()
+    }
+
     fun load(ctx: Context) {
         val sp = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        fontScale = sp.getFloat("font_scale", 1f)
         theme = sp.getString("theme", "system") ?: "system"
         lang = sp.getString("lang", "system") ?: "system"
     }

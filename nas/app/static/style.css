@@ -176,3 +176,11 @@ details.fold[data-fold=u3]>summary::before{color:#10b981}details.fold[data-fold=
 .au-h.st-ok{border-left-color:#10b981}
 .au-h.st-skip{border-left-color:#9ca3af;color:#888}
 .au-h.st-bad{border-left-color:#e53935;background:rgba(229,57,53,.06)}
+/* 手機瀏覽器排版 */
+@media (max-width:640px){
+ .au-p{flex-direction:column;align-items:stretch;gap:6px}.au-act{flex-wrap:wrap;white-space:normal}.au-act button{padding:6px 12px;font-size:14px}
+ .panel .row>label{width:100%}.panel input:not([type=checkbox]):not([type=number]),.panel select,.panel textarea{max-width:100%;min-width:0;width:100%}
+ .wrow.wcard{flex-direction:column;align-items:stretch}.wcard label{width:100%}.wcard input:not([type=checkbox]),.wcard select{width:100%!important}
+ button{min-height:36px}table{display:block;overflow-x:auto}
+ nav{overflow-x:auto;white-space:nowrap;-webkit-overflow-scrolling:touch}
+}

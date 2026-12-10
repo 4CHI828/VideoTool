@@ -890,7 +890,7 @@ class H(BaseHTTPRequestHandler):
                 with _jlock:
                     retry = [{"id": JOBS[i]["id"], "title": JOBS[i]["title"], "at": JOBS[i]["retry_at"]}
                              for i in ORDER if JOBS[i]["state"] == "wait" and JOBS[i].get("retry_at")]
-                return self.ok({"done_keep_days": st.get("done_keep_days", 0), "up_order": st.get("up_order", "oldest"),
+                return self.ok({"done_keep_days": st.get("done_keep_days", 0), "done_delete": bool(st.get("done_delete")), "up_order": st.get("up_order", "oldest"),
                                 "disk_min_gb": st.get("disk_min_gb", 2), "yt_today": today, "yt_limit": int(st.get("yt_daily_limit", 6) or 0), "watches": watch_list(st), "tpl": st.get("up_tpl") or {"title": "{檔名}", "desc": ""},
                                 "pending": sorted(WATCH_PENDING.values(), key=lambda x: x["left"]),
                                 "history": _jload(AUTO_HIST, [])[:20], "today": today, "retry": retry,
@@ -1238,6 +1238,8 @@ class H(BaseHTTPRequestHandler):
                     kw["disk_min_gb"] = max(0.0, min(500.0, float(b["disk_min_gb"] or 0)))
                 if "done_keep_days" in b:
                     kw["done_keep_days"] = max(0, min(3650, int(b["done_keep_days"] or 0)))
+                if "done_delete" in b:
+                    kw["done_delete"] = bool(b["done_delete"])
                 if "job_keep_days" in b:
                     kw["job_keep_days"] = max(0, min(3650, int(b["job_keep_days"] or 0)))
                 base_n = None
@@ -1268,6 +1270,9 @@ class H(BaseHTTPRequestHandler):
                             ent["sub_model"] = w["sub_model"]
                         ent["minlen"] = max(0, min(600, int(w.get("minlen") if w.get("minlen") not in (None, "") else 3)))
                         ent["manual"] = bool(w.get("manual"))
+                        wn = (w.get("window") or "").strip()
+                        if re.fullmatch(r"\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}", wn):
+                            ent["window"] = wn.replace(" ", "")
                         ws.append(ent)
                         if (d, act) not in old_ws:        # 新加的資料夾：現有錄影當作已處理，只處理之後新錄的
                             base_n += watch_baseline(d)
@@ -1819,6 +1824,17 @@ def auto_hist_add(j):
     _jsave(AUTO_HIST, h[:50])
 
 
+def in_window(win):
+    """上傳時段，例如 02:00-08:00（跨午夜也可以，如 23:00-06:00）；空白＝隨時"""
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})", win or "")
+    if not m:
+        return True
+    a, b = int(m[1]) * 60 + int(m[2]), int(m[3]) * 60 + int(m[4])
+    t = time.localtime()
+    n = t.tm_hour * 60 + t.tm_min
+    return a <= n < b if a <= b else (n >= a or n < b)
+
+
 def watch_list(st=None):
     """所有要自動處理的資料夾。舊版只有一個（watch_dir），自動轉成清單"""
     st = st or settings()
@@ -1913,9 +1929,10 @@ def watch_scan_one(w, others):
         if (force == "now" or want) and not recording:
             left = 0                                       # 立即上傳／已標記要上傳：不用再等直播結束判定時間
         manual = bool(w.get("manual")) and force != "now" and not want   # 手動確認：錄完也不自動上傳，等使用者按「這場要上傳」
-        if recording or left > 0 or manual:
+        out_win = not recording and left <= 0 and not manual and force != "now" and not in_window(w.get("window"))
+        if recording or left > 0 or manual or out_win:
             WATCH_PENDING[(wd, folder[0], folder[1])] = {
-                "manual": manual, "want": want,
+                "manual": manual, "window": w.get("window", "") if out_win else "", "want": want,
                 "dir": wd, "folder": folder[0], "hkey": folder[1], "host": folder[1] or Path(folder[0]).name, "parts": len(items),
                 "size": sum(f.stat().st_size for f, _, _ in items if f.exists()),
                 "recording": recording, "left": max(0, left), "gap": gap}
@@ -1944,7 +1961,7 @@ def watch_scan_one(w, others):
               "desc": render_tpl(w.get("desc") or tpl.get("desc") or "", parts, 5000), "tags": w.get("tags") or "",
               "privacy": w.get("privacy") or st.get("watch_privacy", "public"), "playlist": w.get("playlist") or "",
               "playlist_auto": not w.get("playlist"), "subs": bool(w.get("subs")), "sub_model": w.get("sub_model") or "",
-              "watch_root": wd, "move_done": wd, "language": "zh-TW", "tid": 21, "folder": "VideoTool"}
+              "watch_root": wd, "move_done": wd, "done_delete": bool(st.get("done_delete")), "language": "zh-TW", "tid": 21, "folder": "VideoTool"}
         if len(parts) > 1:
             sp["parts"] = parts
             sp["path"] = str(first.with_name(first.stem + "_合併.mp4"))

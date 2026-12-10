@@ -106,7 +106,7 @@ class DownloadService : Service() {
             updateNotification(true)
             return
         }
-        for (j in Jobs.list.value.filter { it.state == JobState.WAIT }) {
+        for (j in Jobs.list.value.filter { it.state == JobState.WAIT && !Jobs.paused.value }) {
             if (running.size >= MAX_ALL) break
             val site = if (j.tool.isNotEmpty()) "tool" else siteOf(j.url)
             // 影片工具很吃 CPU 和記憶體（語音辨識尤其是），一次只做一個
@@ -124,7 +124,7 @@ class DownloadService : Service() {
                 }
             }
         }
-        if (running.isEmpty() && Jobs.list.value.none { it.state == JobState.WAIT }) {
+        if (running.isEmpty() && (Jobs.paused.value || Jobs.list.value.none { it.state == JobState.WAIT })) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             Notify.done(this, okCount.getAndSet(0), failCount.getAndSet(0))
             stopSelf()

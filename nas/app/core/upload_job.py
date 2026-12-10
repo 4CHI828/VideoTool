@@ -63,47 +63,61 @@ def main():
     tags = [t.strip() for t in (spec.get("tags") or "").replace("，", ",").split(",") if t.strip()]
     failed = 0
     for tg in spec["targets"]:
-        try:
-            if tg == "yt":
-                print("【YouTube】上傳中…", flush=True)
-                r = U.youtube_upload(path, title, desc, tags, privacy=spec.get("privacy", "unlisted"),
-                                     playlist=spec.get("playlist", ""), language=spec.get("language", "zh-TW"),
-                                     progress=prog, log=print, subtitle=srt,
-                                     sub_lang=spec.get("language", "zh-TW") if srt else None)
-                print(f"✔ YouTube 上傳完成：{r}", flush=True)
-            elif tg == "drive":
-                print("【雲端硬碟】上傳中…", flush=True)
-                r = U.drive_upload(path, folder=spec.get("folder") or "VideoTool", progress=prog, log=print)
-                print(f"✔ 雲端硬碟上傳完成：{r}", flush=True)
-            elif tg == "bili":
-                print("【B 站】上傳中…", flush=True)
-                r = U.bili_upload(path, title, desc, tags, tid=int(spec.get("tid") or 21), progress=prog,
-                                  log=print, tmp=U.conf_dir())
-                print(f"✔ B 站上傳完成：{r}", flush=True)
-        except U.NeedLogin as e:
-            failed += 1
-            print(f"✘ {tg}：{e}", flush=True)
-        except Exception as e:
-            failed += 1
-            msg = str(e)
-            print(f"✘ {tg} 上傳失敗：{msg[:300]}", flush=True)
-            if tg == "yt" and ("每天上限" in msg or "上傳太多" in msg or "quotaExceeded" in msg or "uploadLimitExceeded" in msg):
-                print("@@QUOTA", flush=True)          # 網頁版會等額度重置後自動重試
+        tries = 3
+        for attempt in range(1, tries + 1):
+            try:
+                one_target(tg, spec, path, title, desc, tags, prog, srt)
+                break
+            except U.NeedLogin as e:
+                failed += 1
+                print(f"✘ {tg}：{e}", flush=True)
+                break
+            except Exception as e:
+                msg = str(e)
+                print(f"✘ {tg} 上傳失敗：{msg[:300]}", flush=True)
+                quota = tg == "yt" and ("每天上限" in msg or "上傳太多" in msg or "quotaExceeded" in msg or "uploadLimitExceeded" in msg)
+                if quota:
+                    print("@@QUOTA", flush=True)          # 網頁版會等額度重置後自動重試
+                if quota or attempt == tries:
+                    failed += 1
+                    break
+                wait = 30 * attempt * attempt
+                print(f"⟳ {wait} 秒後自動重試（第 {attempt + 1}/{tries} 次）…", flush=True)
+                time.sleep(wait)
     if srt and os.path.isfile(srt) and spec.get("move_done") and not failed:
-        move_done(srt, spec["move_done"])                 # 字幕檔跟著影片一起收進「已上傳」
+        move_done(srt, spec["move_done"], spec.get("done_delete"))                 # 字幕檔跟著影片一起收進「已上傳」
     if spec.get("move_done") and not failed:
         if parts:                                  # 原本的片段搬到「已上傳」，合併出來的暫存檔刪掉（不佔兩倍空間）
             for p in parts:
                 if os.path.isfile(p):
-                    move_done(p, spec["move_done"])
+                    move_done(p, spec["move_done"], spec.get("done_delete"))
             try:
                 os.remove(path)
                 print(f"已刪除合併暫存檔：{os.path.basename(path)}", flush=True)
             except OSError:
                 pass
         elif os.path.isfile(path):
-            move_done(path, spec["move_done"])
+            move_done(path, spec["move_done"], spec.get("done_delete"))
     sys.exit(1 if failed == len(spec["targets"]) else 0)
+
+
+def one_target(tg, spec, path, title, desc, tags, prog, srt):
+    if tg == "yt":
+        print("【YouTube】上傳中…", flush=True)
+        r = U.youtube_upload(path, title, desc, tags, privacy=spec.get("privacy", "unlisted"),
+                             playlist=spec.get("playlist", ""), language=spec.get("language", "zh-TW"),
+                             progress=prog, log=print, subtitle=srt,
+                             sub_lang=spec.get("language", "zh-TW") if srt else None)
+        print(f"✔ YouTube 上傳完成：{r}", flush=True)
+    elif tg == "drive":
+        print("【雲端硬碟】上傳中…", flush=True)
+        r = U.drive_upload(path, folder=spec.get("folder") or "VideoTool", progress=prog, log=print)
+        print(f"✔ 雲端硬碟上傳完成：{r}", flush=True)
+    elif tg == "bili":
+        print("【B 站】上傳中…", flush=True)
+        r = U.bili_upload(path, title, desc, tags, tid=int(spec.get("tid") or 21), progress=prog,
+                          log=print, tmp=U.conf_dir())
+        print(f"✔ B 站上傳完成：{r}", flush=True)
 
 
 def make_subs(path, model=None):
@@ -215,9 +229,13 @@ def auto_playlist(path, root):
     return best
 
 
-def move_done(path, root):
+def move_done(path, root, delete=False):
     """上傳成功後移到 <錄影資料夾>/已上傳/，保留原本的子資料夾"""
     import shutil
+    if delete:
+        os.remove(path)
+        print(f"已刪除（上傳成功後刪除）：{os.path.basename(path)}", flush=True)
+        return
     root = os.path.abspath(root)
     rel = os.path.relpath(os.path.abspath(path), root)
     if rel.startswith(".."):

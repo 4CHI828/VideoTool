@@ -942,11 +942,12 @@ async function loadAutoUpload(full) {
   const r = await api("/api/autoupload").catch(() => null); if (!r) return;
   if (full || AU_WS === null) {
     api("/api/models").then(m => { AU_MODELS = m.models || []; fillUSubModel(); if (AU_WS) drawAuWS(); }).catch(() => {});
-    AU_WS = r.watches.filter(w => w.action === "upload").map(w => ({dir: w.dir, gap: w.gap || 30, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs, sub_model: w.sub_model || "", manual: !!w.manual}));
+    AU_WS = r.watches.filter(w => w.action === "upload").map(w => ({dir: w.dir, gap: w.gap || 30, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs, sub_model: w.sub_model || "", manual: !!w.manual, window: w.window || ""}));
     $("#auOrder").value = r.up_order || "oldest";
     $("#auLimit").value = r.yt_limit ?? 6;
     $("#auToday").textContent = `今天已上傳 ${r.yt_today || 0} 支` + (r.yt_limit ? `／上限 ${r.yt_limit} 支` : "");
     $("#auKeep").value = r.done_keep_days || 0;
+    $("#auDel").checked = !!r.done_delete;
     drawAuWS();
     $("#auTitle").value = r.tpl.title || ""; $("#auDesc").value = r.tpl.desc || "";
     $("#auPrev").textContent = "範例：" + r.preview;
@@ -961,6 +962,7 @@ async function loadAutoUpload(full) {
         : p.manual ? `　<span class="c-left">⏸ 錄完不會自動上傳（手動確認）</span>`
         : `　<span class="c-left">✅ 錄完後會自動上傳（再等 ${Math.round((p.gap || 1800) / 60)} 分鐘沒新檔）</span>`)
       : p.manual ? `<span class="c-left">錄完了，等你確認</span>（要上傳請按右邊的「這場要上傳」）`
+      : p.window ? `<span class="c-left">⏰ 錄完了，等到上傳時段 ${esc(p.window)} 才開始</span>`
       : `<span class="c-left">${fmtLeft(p.left)}後開始${p.parts > 1 ? "合併並" : ""}上傳</span>（${Math.round(p.gap / 60)} 分鐘沒有新錄影就當作直播結束）`)
       + `</div><span class="au-act">${p.recording ? (p.want ? "" : `<button class="accent" data-au="want" data-i="${i}">這場要上傳</button>`) : `<button class="accent" data-au="now" data-i="${i}">⬆ ${p.manual ? "這場要上傳" : "立即上傳"}</button>`}<button data-au="skip" data-i="${i}">這場不上傳</button></span></div>`;
   });
@@ -1020,6 +1022,7 @@ function drawAuWS() {
         <label class="chk"><input data-sb="${i}" type="checkbox"${w.subs ? " checked" : ""}> 上傳前先自動產生字幕（沒有模型會先自動下載）</label>
         <label>字幕模型<select data-sm="${i}">${auModelOpts(w.sub_model)}</select></label>
         <label class="chk"><input data-mn="${i}" type="checkbox"${w.manual ? " checked" : ""}> 手動確認：錄完不自動上傳，我按「這場要上傳」才上傳</label>
+        <label>只在這個時段上傳<input data-wn="${i}" value="${esc(w.window || "")}" placeholder="例 02:00-08:00，留空＝隨時" style="width:170px"></label>
         <label>短於<input data-ml="${i}" type="number" min="0" max="600" value="${w.minlen ?? 3}" style="width:60px">分鐘不上傳（0＝都上傳）</label></div>
       <div class="wprev" data-pv="${i}"></div>
       <div class="row"><button class="accent" data-sv="${i}">💾 儲存這個資料夾的設定</button></div></details></div>`).join("")
@@ -1035,6 +1038,7 @@ function drawAuWS() {
   el.querySelectorAll("[data-sb]").forEach(x => x.onchange = () => AU_WS[+x.dataset.sb].subs = x.checked);
   el.querySelectorAll("[data-sm]").forEach(x => x.onchange = () => AU_WS[+x.dataset.sm].sub_model = x.value);
   el.querySelectorAll("[data-mn]").forEach(x => x.onchange = () => AU_WS[+x.dataset.mn].manual = x.checked);
+  el.querySelectorAll("[data-wn]").forEach(x => x.onchange = () => AU_WS[+x.dataset.wn].window = x.value.trim());
   el.querySelectorAll("[data-ml]").forEach(x => x.onchange = () => AU_WS[+x.dataset.ml].minlen = Math.max(0, +x.value || 0));
   AU_WS.forEach((_, i) => auPreview(i));
   el.querySelectorAll("[data-pick]").forEach(b => b.onclick = async () => {
@@ -1045,7 +1049,7 @@ function drawAuWS() {
 document.addEventListener("DOMContentLoaded", () => {
   if (!$("#auAdd")) return;
   $("#auAdd").onclick = async () => {
-    AU_WS.push({dir: "", gap: 30, title: "", desc: "", privacy: "", tags: "", playlist: "", minlen: 3, subs: false, sub_model: "", manual: false}); drawAuWS();
+    AU_WS.push({dir: "", gap: 30, title: "", desc: "", privacy: "", tags: "", playlist: "", minlen: 3, subs: false, sub_model: "", manual: false, window: ""}); drawAuWS();
     const d = await browse({mode: "folder", title: "選擇要自動上傳的資料夾"});
     if (d) { AU_WS[AU_WS.length - 1].dir = d; drawAuWS(); }
   };
@@ -1060,9 +1064,9 @@ document.addEventListener("DOMContentLoaded", () => {
   if (us) { us.onchange = syncSubs; ub.addEventListener("change", syncSubs); syncSubs(); }
   $("#auSave").onclick = auSaveAll;
   async function auSaveAll() {
-    const list = AU_WS.filter(w => w.dir).map(w => ({dir: w.dir, action: "upload", gap: w.gap, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs, sub_model: w.sub_model || "", manual: !!w.manual}));
+    const list = AU_WS.filter(w => w.dir).map(w => ({dir: w.dir, action: "upload", gap: w.gap, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs, sub_model: w.sub_model || "", manual: !!w.manual, window: w.window || ""}));
     try {
-      const r = await api("/api/settings", {watches: list, done_keep_days: +$("#auKeep").value || 0, up_order: $("#auOrder").value, yt_daily_limit: +$("#auLimit").value || 0, up_tpl: {title: $("#auTitle").value.trim(), desc: $("#auDesc").value}});
+      const r = await api("/api/settings", {watches: list, done_keep_days: +$("#auKeep").value || 0, done_delete: $("#auDel").checked, up_order: $("#auOrder").value, yt_daily_limit: +$("#auLimit").value || 0, up_tpl: {title: $("#auTitle").value.trim(), desc: $("#auDesc").value}});
       toast(r.baseline ? `已儲存 ${list.length} 個資料夾。新加入資料夾裡現有的 ${r.baseline} 個錄影檔不會上傳，只上傳之後新錄的` : `已儲存（${list.length} 個資料夾）`, 7000);
       loadAutoUpload(true);
     } catch (e) { toast(e.message); }
@@ -1078,3 +1082,15 @@ async function checkDisk() {
   else bar.classList.add("hidden");
 }
 checkDisk(); setInterval(checkDisk, 60000);
+
+
+// 字體大小 A− / A+（記在這個瀏覽器）
+(function () {
+  let z = 1;
+  try { z = parseFloat(localStorage.getItem("vt_zoom")) || 1; } catch (e) {}
+  const apply = () => { document.body.style.zoom = z; try { localStorage.setItem("vt_zoom", z); } catch (e) {} };
+  apply();
+  const step = d => { z = Math.min(1.8, Math.max(0.7, Math.round((z + d) * 100) / 100)); apply(); };
+  document.getElementById("fzDown").onclick = () => step(-0.1);
+  document.getElementById("fzUp").onclick = () => step(0.1);
+})();
