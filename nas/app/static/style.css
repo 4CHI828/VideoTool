@@ -184,3 +184,15 @@ details.fold[data-fold=u3]>summary::before{color:#10b981}details.fold[data-fold=
  button{min-height:36px}table{display:block;overflow-x:auto}
  nav{overflow-x:auto;white-space:nowrap;-webkit-overflow-scrolling:touch}
 }
+/* 置中 */
+main,#jobsPanel{margin-left:auto;margin-right:auto;width:100%;box-sizing:border-box}
+nav#tabs{justify-content:center}
+
+/* 手動深色／淺色（auto＝跟隨系統） */
+html[data-theme=dark]{--bg:#16191f;--card:#1f232b;--line:#343a46;--muted:#9aa3b2;--accent:#5b8def}
+html[data-theme=dark] body{color:#e5e7eb}
+html[data-theme=light]{--bg:#f4f6fa;--card:#fff;--line:#d9dee8;--muted:#6b7280;--accent:#2f6fdb}
+html[data-theme=light] body{color:#222}
+/* 標題列內容也置中對齊內容區 */
+header{padding-left:max(16px,calc((100% - 1150px)/2 + 16px));padding-right:max(16px,calc((100% - 1150px)/2 + 16px))}
+header button{white-space:nowrap}.hdr-right{flex-wrap:nowrap}

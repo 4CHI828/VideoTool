@@ -313,6 +313,33 @@ def human_speed(bps):
         return ""
 
 
+_FRIENDLY = [
+    ("quotaExceeded", "YouTube 今天的上傳額度用完了，額度重置後會自動再傳"),
+    ("uploadLimitExceeded", "YouTube 今天的上傳數量到上限了，額度重置後會自動再傳"),
+    ("invalid_grant", "YouTube 登入過期了，請到設定重新登入"),
+    ("Sign in to confirm", "網站要求登入才能看，請到設定上傳 cookies.txt"),
+    ("login required", "這個內容需要登入，請先上傳 cookies.txt"),
+    ("Private video", "這是私人影片，需要有權限的帳號登入"),
+    ("Video unavailable", "影片已被移除或無法觀看"),
+    ("HTTP Error 403", "網站拒絕連線（403），可能要更新下載引擎或登入"),
+    ("HTTP Error 404", "找不到這個網址（404），影片可能被刪除"),
+    ("HTTP Error 429", "請求太頻繁被網站暫時擋住（429），稍後再試"),
+    ("No space left", "硬碟空間不足，請清出空間"),
+    ("Name or service not known", "網路連不上（DNS 失敗），請檢查 NAS 的網路"),
+    ("timed out", "連線逾時，網路不穩，稍後會自動重試"),
+    ("Connection reset", "連線被中斷，網路不穩，稍後會自動重試"),
+    ("ffmpeg", "影片轉檔時出錯，檔案可能損壞"),
+]
+
+
+def friendly_err(msg):
+    low = (msg or "").lower()
+    for k, v in _FRIENDLY:
+        if k.lower() in low:
+            return v
+    return ""
+
+
 def fmt_eta(sec):
     try:
         sec = int(float(sec))
@@ -440,6 +467,9 @@ def run_job(j):
             tail = [x for x in j["logs"][-8:] if x.strip()]
             j["short"] = "處理失敗"
             j["detail"] = tail[-1] if tail else f"代碼 {rc}"
+        fr = friendly_err(j.get("detail", "") + " " + " ".join(j["logs"][-12:]))
+        if fr:
+            j["detail"] = f"原因：{fr}\n（原始訊息：{j.get('detail', '')}）"
         j["status"] = "✘ " + j["short"]
     else:
         j["state"], j["pct"] = "done", 100
@@ -884,17 +914,36 @@ class H(BaseHTTPRequestHandler):
                 return self.ok({"yt": up.google_logged_in("yt"), "drive": up.google_logged_in("drive"),
                                 "google_client": bool(up.google_client()), "bili": up.bili_logged_in(),
                                 "bili_user": (up.bili_user() if up.bili_logged_in() else "")})
+            if path == "/api/upstats":
+                rows = []
+                try:
+                    for ln in (CONF / "upload_log.jsonl").read_text("utf-8").splitlines():
+                        rows.append(json.loads(ln))
+                except (OSError, ValueError):
+                    pass
+                mon = time.strftime("%Y-%m")
+                def agg(rs):
+                    hs = {}
+                    for r in rs:
+                        e = hs.setdefault(r.get("host") or "（未知）", {"ok": 0, "fail": 0, "size": 0})
+                        if r["state"] == "done":
+                            e["ok"] += 1; e["size"] += r.get("size", 0)
+                        else:
+                            e["fail"] += 1
+                    return hs
+                this = [r for r in rows if time.strftime("%Y-%m", time.localtime(r["t"])) == mon]
+                return self.ok({"month": mon, "this": agg(this), "all": agg(rows), "n_all": len(rows), "disk": disk_info()})
             if path == "/api/autoupload":
                 st = settings()
                 today = _jload(STATS_FILE, {}).get(yt_day(), 0)
                 with _jlock:
                     retry = [{"id": JOBS[i]["id"], "title": JOBS[i]["title"], "at": JOBS[i]["retry_at"]}
                              for i in ORDER if JOBS[i]["state"] == "wait" and JOBS[i].get("retry_at")]
-                return self.ok({"done_keep_days": st.get("done_keep_days", 0), "done_delete": bool(st.get("done_delete")), "up_order": st.get("up_order", "oldest"),
+                return self.ok({"done_keep_days": st.get("done_keep_days", 0), "done_delete": bool(st.get("done_delete")), "up_thumb": bool(st.get("up_thumb")), "up_order": st.get("up_order", "oldest"),
                                 "disk_min_gb": st.get("disk_min_gb", 2), "yt_today": today, "yt_limit": int(st.get("yt_daily_limit", 6) or 0), "watches": watch_list(st), "tpl": st.get("up_tpl") or {"title": "{檔名}", "desc": ""},
                                 "pending": sorted(WATCH_PENDING.values(), key=lambda x: x["left"]),
                                 "history": _jload(AUTO_HIST, [])[:20], "today": today, "retry": retry,
-                                "reset_at": yt_next_reset(), "preview": render_tpl((st.get("up_tpl") or {}).get("title") or "{檔名}",
+                                "reset_at": yt_next_reset(), "prev_today": _jload(STATS_FILE, {}).get(time.strftime("%Y-%m-%d", time.gmtime(time.time() - 8 * 3600 - 86400)), 0), "preview": render_tpl((st.get("up_tpl") or {}).get("title") or "{檔名}",
                                 ["/data/recordings/抖音/静静在夏天/[2026-12-02 20-01-00][静静在夏天][真唱 进来可以加123].flv"])})
             if path == "/api/live":
                 return self.ok({"live": [dict(c, recording=bool(live_recording(c["url"]))) for c in live_load()]})
@@ -1238,6 +1287,8 @@ class H(BaseHTTPRequestHandler):
                     kw["disk_min_gb"] = max(0.0, min(500.0, float(b["disk_min_gb"] or 0)))
                 if "done_keep_days" in b:
                     kw["done_keep_days"] = max(0, min(3650, int(b["done_keep_days"] or 0)))
+                if "up_thumb" in b:
+                    kw["up_thumb"] = bool(b["up_thumb"])
                 if "done_delete" in b:
                     kw["done_delete"] = bool(b["done_delete"])
                 if "job_keep_days" in b:
@@ -1745,13 +1796,38 @@ def name_parts(path):
     return {"檔名": stem, "主播": host, "標題": live_title, "日期": date, "時間": clock}
 
 
+def _dur_text(parts):
+    """影片總長度，例如 1小時23分；讀不到就空白"""
+    tot = 0.0
+    for p in parts:
+        try:
+            r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", p],
+                               capture_output=True, text=True, timeout=30)
+            tot += float(r.stdout.strip() or 0)
+        except Exception:
+            return ""
+    m = int(tot // 60)
+    return f"{m // 60}小時{m % 60}分" if m >= 60 else f"{m}分"
+
+
 def render_tpl(tpl, parts, limit=100):
-    """標題／說明範本：{檔名} {主播} {標題} {日期} {時間} {片段數}"""
+    """標題／說明範本：{檔名} {主播} {標題} {日期} {時間} {片段數} {大小} {年} {月} {日} {星期} {時長}"""
     if not tpl:
         return ""
     v = name_parts(parts[0])
     v["片段數"] = str(len(parts))
-    out = re.sub(r"\{(檔名|主播|標題|日期|時間|片段數)\}", lambda m: v.get(m[1], ""), tpl)
+    try:
+        v["大小"] = vt.human_size(sum(os.path.getsize(p) for p in parts))
+    except OSError:
+        v["大小"] = ""
+    d = v["日期"]
+    v["年"], v["月"], v["日"] = d[0:4], d[5:7], d[8:10]
+    try:
+        v["星期"] = "一二三四五六日"[time.strptime(d, "%Y-%m-%d").tm_wday]
+    except ValueError:
+        v["星期"] = ""
+    v["時長"] = _dur_text(parts) if "{時長}" in tpl else ""
+    out = re.sub(r"\{(檔名|主播|標題|日期|時間|片段數|大小|年|月|日|星期|時長)\}", lambda m: v.get(m[1], ""), tpl)
     out = out.replace("<", "＜").replace(">", "＞").strip()      # YouTube 標題不能有 < >
     return out[:limit].strip() or v["檔名"][:limit]
 
@@ -1818,6 +1894,13 @@ def auto_hist_add(j):
                    "要自動附字幕請用「登入（可上傳字幕）」重新登入。", "warn")
     else:
         notify(f"✘ 自動上傳失敗：{name}\n{j.get('status', '')}", "fail")
+    try:
+        pts = j["spec"].get("parts") or []
+        with open(CONF / "upload_log.jsonl", "a", encoding="utf-8") as lf:
+            lf.write(json.dumps({"t": time.time(), "host": host_of(pts[0]) if pts else "", "state": j["state"],
+                                 "size": sum(os.path.getsize(p) for p in pts if os.path.exists(p))}, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
     h = _jload(AUTO_HIST, [])
     h.insert(0, {"t": time.time(), "title": j["title"], "state": j["state"], "status": j["status"],
                  "links": j.get("links", []), "parts": len(j["spec"].get("parts") or [1])})
@@ -1961,7 +2044,7 @@ def watch_scan_one(w, others):
               "desc": render_tpl(w.get("desc") or tpl.get("desc") or "", parts, 5000), "tags": w.get("tags") or "",
               "privacy": w.get("privacy") or st.get("watch_privacy", "public"), "playlist": w.get("playlist") or "",
               "playlist_auto": not w.get("playlist"), "subs": bool(w.get("subs")), "sub_model": w.get("sub_model") or "",
-              "watch_root": wd, "move_done": wd, "done_delete": bool(st.get("done_delete")), "language": "zh-TW", "tid": 21, "folder": "VideoTool"}
+              "watch_root": wd, "move_done": wd, "done_delete": bool(st.get("done_delete")), "thumb": bool(st.get("up_thumb")), "language": "zh-TW", "tid": 21, "folder": "VideoTool"}
         if len(parts) > 1:
             sp["parts"] = parts
             sp["path"] = str(first.with_name(first.stem + "_合併.mp4"))

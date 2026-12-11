@@ -19,7 +19,8 @@
   <div class="hdr-right">
     <span id="ver"></span>
     <button class="ghost icon" id="btnReload" title="強制重新整理（等同 Ctrl+F5：清掉快取、重新載入最新版）" onclick="hardReload()">⟳</button>
-    <button class="ghost" id="fzDown" title="字體縮小">A−</button><button class="ghost" id="fzUp" title="字體放大">A+</button>
+    <button class="ghost" id="btnTheme" title="切換深色／淺色">🌓 自動</button>
+    <button class="ghost" id="fzDown" title="字體縮小">A−</button><button class="ghost" id="fzPct" title="點一下恢復 100%">100%</button><button class="ghost" id="fzUp" title="字體放大">A+</button>
     <button class="ghost" id="btnModels" title="語音模型管理">🧠 模型</button>
     <button class="ghost" id="btnSettings" title="設定">⚙ 設定</button>
   </div>
@@ -166,7 +167,8 @@
     <div class="row"><label class="chk"><input id="auDel" type="checkbox"> 上傳成功後直接刪除影片（不留在「已上傳」，省空間）</label></div>
     <div class="row"><label>已上傳資料夾的檔案保留 <input id="auKeep" type="number" min="0" max="3650" value="0" style="width:70px"> 天後自動刪除（0＝不刪除，依檔案時間計算）</label></div>
     <div class="row"><button class="accent" id="auSave">儲存自動上傳設定</button>
-      <span class="hint">範本可用：{主播} {日期} {時間} {標題}（直播標題） {檔名} {片段數}</span></div>
+      <span class="hint">範本可用：{主播} {日期} {時間} {標題}（直播標題） {檔名} {片段數} {大小} {時長} {年} {月} {日} {星期}</span></div>
+    <div class="row"><label class="chk"><input id="auThumb" type="checkbox"> 自動擷取影片中間一格當 YouTube 縮圖（頻道需已驗證才能自訂縮圖）</label></div>
     </div></details>
     <details class="panel fold" data-fold="u3" open><summary><h3>③ 自動上傳狀態</h3></summary><div class="pbody">
     <div id="auPending"></div>
@@ -174,6 +176,9 @@
     </div></details>
     <details class="panel fold" data-fold="u4"><summary><h3>④ 帳號登入 <small>Google、B 站</small></h3></summary><div class="pbody">
     <div id="uAccounts"></div>
+    </div></details>
+    <details class="panel fold" data-fold="u5"><summary><h3>⑤ 上傳統計 <small id="stSum">這個月上傳了幾支</small></h3></summary><div class="pbody">
+    <div id="upStats" class="hint">展開後載入…</div>
     </div></details>
   </section>
 

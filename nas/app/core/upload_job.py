@@ -101,12 +101,31 @@ def main():
     sys.exit(1 if failed == len(spec["targets"]) else 0)
 
 
+def make_thumb(path):
+    """從影片中間擷取一張縮圖（1280 寬 JPEG）；失敗就回傳 None，用 YouTube 自己挑的畫面"""
+    import subprocess, tempfile
+    try:
+        d = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+                                 capture_output=True, text=True, timeout=30).stdout.strip() or 0)
+        out = os.path.join(tempfile.gettempdir(), "vt_thumb_%d.jpg" % os.getpid())
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", str(max(1, d / 2)), "-i", path, "-frames:v", "1",
+                        "-vf", "scale=1280:-2", "-q:v", "3", out], timeout=120)
+        if os.path.getsize(out) > 2_000_000:
+            return None
+        print("🖼 已自動擷取縮圖", flush=True)
+        return out
+    except Exception as e:
+        print(f"（縮圖擷取失敗，略過：{e}）", flush=True)
+        return None
+
+
 def one_target(tg, spec, path, title, desc, tags, prog, srt):
     if tg == "yt":
         print("【YouTube】上傳中…", flush=True)
+        thumb = make_thumb(path) if spec.get("thumb") else None
         r = U.youtube_upload(path, title, desc, tags, privacy=spec.get("privacy", "unlisted"),
                              playlist=spec.get("playlist", ""), language=spec.get("language", "zh-TW"),
-                             progress=prog, log=print, subtitle=srt,
+                             progress=prog, log=print, subtitle=srt, thumbnail=thumb,
                              sub_lang=spec.get("language", "zh-TW") if srt else None)
         print(f"✔ YouTube 上傳完成：{r}", flush=True)
     elif tg == "drive":

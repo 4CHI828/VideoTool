@@ -68,6 +68,8 @@ class DownloadService : Service() {
     private val running = ConcurrentHashMap<Int, String>()
     private val main = Handler(Looper.getMainLooper())
     private var lastNotify = 0L
+    @Volatile private var offlineWaiting = false
+    private val recheck = Runnable { pump() }
     private val okCount = AtomicInteger(0)
     private val failCount = AtomicInteger(0)
     private var wake: PowerManager.WakeLock? = null
@@ -99,6 +101,12 @@ class DownloadService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun online(): Boolean = try {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        val c = cm.getNetworkCapabilities(cm.activeNetwork)
+        c != null && c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    } catch (e: Exception) { true }          // 查不到就當作有網路，照常下載
+
     @Synchronized
     private fun pump() {
         if (!Engine.ready.value) {
@@ -106,9 +114,15 @@ class DownloadService : Service() {
             updateNotification(true)
             return
         }
+        offlineWaiting = false
         for (j in Jobs.list.value.filter { it.state == JobState.WAIT && !Jobs.paused.value }) {
             if (running.size >= MAX_ALL) break
             val site = if (j.tool.isNotEmpty()) "tool" else siteOf(j.url)
+            if (j.tool.isEmpty() && !online()) {              // 沒網路：先留在佇列，連上網路後自動開始
+                if (j.status != "等待網路連線…") Jobs.update(j.id) { it.copy(status = "等待網路連線…") }
+                offlineWaiting = true
+                continue
+            }
             // 影片工具很吃 CPU 和記憶體（語音辨識尤其是），一次只做一個
             if (running.values.count { it == site } >= if (site == "tool") 1 else MAX_SITE) continue
             running[j.id] = site
@@ -124,7 +138,9 @@ class DownloadService : Service() {
                 }
             }
         }
-        if (running.isEmpty() && (Jobs.paused.value || Jobs.list.value.none { it.state == JobState.WAIT })) {
+        main.removeCallbacks(recheck)
+        if (offlineWaiting) main.postDelayed(recheck, 5000)     // 每 5 秒看一次網路回來沒
+        if (running.isEmpty() && !offlineWaiting && (Jobs.paused.value || Jobs.list.value.none { it.state == JobState.WAIT })) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             Notify.done(this, okCount.getAndSet(0), failCount.getAndSet(0))
             stopSelf()

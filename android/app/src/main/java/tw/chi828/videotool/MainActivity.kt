@@ -178,6 +178,7 @@ fun MainScreen() {
             title = { Text("奇奇828 影片工具") },
             actions = {
                 TextButton(onClick = { UiPrefs.setFont(ctx, UiPrefs.fontScale - 0.1f) }) { Text("A−") }
+                TextButton(onClick = { UiPrefs.setFont(ctx, 1f) }) { Text("${Math.round(UiPrefs.fontScale * 100)}%") }
                 TextButton(onClick = { UiPrefs.setFont(ctx, UiPrefs.fontScale + 0.1f) }) { Text("A+") }
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "選單") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {

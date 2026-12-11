@@ -502,7 +502,7 @@ function renderJob(j) {
     const fin = !["run", "wait"].includes(j.state);
     document.querySelectorAll(".mstat").forEach(x => modelStatus(x.id.replace(/_st$/, ""), fin ? true : false));
   }
-  $("#jobsCount").textContent = `執行中 ${n.filter(x => x.state === "run").length}、等待 ${n.filter(x => x.state === "wait").length}、共 ${n.length} 個`;
+  $("#jobsCount").textContent = `執行中 ${n.filter(x => x.state === "run").length}、等待 ${n.filter(x => x.state === "wait").length}、共 ${n.length} 個` + (totalEta(n) ? "　⏱ " + totalEta(n) : "");
 }
 function clockText(sec) {
   sec = Math.max(0, Math.floor(sec));
@@ -948,11 +948,12 @@ async function loadAutoUpload(full) {
     $("#auToday").textContent = `今天已上傳 ${r.yt_today || 0} 支` + (r.yt_limit ? `／上限 ${r.yt_limit} 支` : "");
     $("#auKeep").value = r.done_keep_days || 0;
     $("#auDel").checked = !!r.done_delete;
+    $("#auThumb").checked = !!r.up_thumb;
     drawAuWS();
     $("#auTitle").value = r.tpl.title || ""; $("#auDesc").value = r.tpl.desc || "";
     $("#auPrev").textContent = "範例：" + r.preview;
   }
-  $("#uQuota").textContent = `今天已上傳 ${r.today} 支到 YouTube（YouTube 每天大約只能上傳 6 支，${new Date(r.reset_at * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"})} 重置）`;
+  $("#uQuota").textContent = `這個額度週期（每天 16:10 起算）已上傳 ${r.today} 支到 YouTube，上一個週期傳了 ${r.prev_today || 0} 支（YouTube 每天大約只能上傳 6 支，${new Date(r.reset_at * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"})} 重置）`;
   let h = "";
   if (!r.watches.length) h += `<div class="empty">還沒有設定自動上傳的資料夾</div>`;
   else if (!r.pending.length) h += `<div class="empty">目前沒有等待上傳的直播</div>`;
@@ -1066,7 +1067,7 @@ document.addEventListener("DOMContentLoaded", () => {
   async function auSaveAll() {
     const list = AU_WS.filter(w => w.dir).map(w => ({dir: w.dir, action: "upload", gap: w.gap, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs, sub_model: w.sub_model || "", manual: !!w.manual, window: w.window || ""}));
     try {
-      const r = await api("/api/settings", {watches: list, done_keep_days: +$("#auKeep").value || 0, done_delete: $("#auDel").checked, up_order: $("#auOrder").value, yt_daily_limit: +$("#auLimit").value || 0, up_tpl: {title: $("#auTitle").value.trim(), desc: $("#auDesc").value}});
+      const r = await api("/api/settings", {watches: list, done_keep_days: +$("#auKeep").value || 0, done_delete: $("#auDel").checked, up_thumb: $("#auThumb").checked, up_order: $("#auOrder").value, yt_daily_limit: +$("#auLimit").value || 0, up_tpl: {title: $("#auTitle").value.trim(), desc: $("#auDesc").value}});
       toast(r.baseline ? `已儲存 ${list.length} 個資料夾。新加入資料夾裡現有的 ${r.baseline} 個錄影檔不會上傳，只上傳之後新錄的` : `已儲存（${list.length} 個資料夾）`, 7000);
       loadAutoUpload(true);
     } catch (e) { toast(e.message); }
@@ -1088,9 +1089,61 @@ checkDisk(); setInterval(checkDisk, 60000);
 (function () {
   let z = 1;
   try { z = parseFloat(localStorage.getItem("vt_zoom")) || 1; } catch (e) {}
-  const apply = () => { document.body.style.zoom = z; try { localStorage.setItem("vt_zoom", z); } catch (e) {} };
+  const apply = () => {
+    document.body.style.zoom = z; try { localStorage.setItem("vt_zoom", z); } catch (e) {}
+    document.getElementById("fzUp").title = `字體放大（目前 ${Math.round(z * 100)}%）`;
+    document.getElementById("fzPct").textContent = Math.round(z * 100) + "%";
+  };
   apply();
   const step = d => { z = Math.min(1.8, Math.max(0.7, Math.round((z + d) * 100) / 100)); apply(); };
   document.getElementById("fzDown").onclick = () => step(-0.1);
+  document.getElementById("fzPct").onclick = () => { z = 1; apply(); };
   document.getElementById("fzUp").onclick = () => step(0.1);
+})();
+
+// 深色／淺色／跟隨系統
+(function () {
+  const modes = ["auto", "light", "dark"], names = {auto: "🌓 自動", light: "☀ 淺色", dark: "🌙 深色"};
+  let m = "auto"; try { m = localStorage.getItem("vt_theme") || "auto"; } catch (e) {}
+  const b = document.getElementById("btnTheme");
+  const apply = () => { document.documentElement.dataset.theme = m; b.textContent = names[m]; try { localStorage.setItem("vt_theme", m); } catch (e) {} };
+  b.onclick = () => { m = modes[(modes.indexOf(m) + 1) % 3]; apply(); };
+  apply();
+})();
+
+// 工作佇列：預估全部做完的時間（只算進行中、有剩餘時間的）
+function etaSec(t) {
+  const m = String(t || "").match(/(\d+):(\d+)(?::(\d+))?/);
+  if (!m) return 0;
+  return m[3] !== undefined ? (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) : (+m[1]) * 60 + (+m[2]);
+}
+function totalEta(list) {
+  const run = list.filter(j => j.state === "run" && j.eta);
+  if (!run.length) return "";
+  const sec = Math.max(...run.map(j => etaSec(j.eta)));
+  if (!sec) return "";
+  const at = new Date(Date.now() + sec * 1000);
+  return `進行中的工作預計 ${at.toLocaleTimeString("zh-TW", {hour12: false, hour: "2-digit", minute: "2-digit"})} 前做完`;
+}
+
+// 上傳統計（展開 ⑤ 時載入）
+(function () {
+  const box = document.querySelector('[data-fold="u5"]');
+  if (!box) return;
+  const gb = b => (b / 1073741824).toFixed(1) + " GB";
+  const table = o => {
+    const rows = Object.entries(o).sort((a, b) => b[1].ok - a[1].ok);
+    if (!rows.length) return '<div class="empty">還沒有資料</div>';
+    return '<table><tr><th>主播</th><th>成功</th><th>失敗</th><th>大小</th></tr>' +
+      rows.map(([h, e]) => `<tr><td>${esc(h)}</td><td>${e.ok}</td><td>${e.fail}</td><td>${gb(e.size)}</td></tr>`).join("") + "</table>";
+  };
+  const load = async () => {
+    const r = await api("/api/upstats").catch(() => null);
+    if (!r) { $("#upStats").textContent = "讀取失敗"; return; }
+    const sum = o => Object.values(o).reduce((s, e) => ({ok: s.ok + e.ok, size: s.size + e.size}), {ok: 0, size: 0});
+    const m = sum(r.this), t = sum(r.all);
+    $("#stSum").textContent = `${r.month} 上傳 ${m.ok} 支（${gb(m.size)}）`;
+    $("#upStats").innerHTML = `<h4>本月（${r.month}）</h4>${table(r.this)}<h4>累計（從開始記錄）</h4>${table(r.all)}<div class="hint">累計共 ${t.ok} 支成功，${gb(t.size)}；NAS 剩餘空間 ${gb(r.disk.free)}</div>`;
+  };
+  box.addEventListener("toggle", () => { if (box.open) load(); });
 })();
