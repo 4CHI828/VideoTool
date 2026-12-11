@@ -1,10 +1,10 @@
 {
-  "version": "2026-12-10 18:45",
+  "version": "2026-12-11 19:40",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "361f5fafb088cfb3caf4dccd6ab2fa2b78f7448c5e45f7d74bcf3a71cd93c68f",
-  "size": 13273347,
-  "notes": "上傳字幕可先檢查修改、字體 A−/A+、NAS 上傳自動重試與上傳時段"
+  "sha256": "fa30d416185386c3a102cada50803e9202e59ce80da5e29a96a82390a91c4f83",
+  "size": 14435713,
+  "notes": "壓縮、轉檔可用 NVIDIA 顯示卡加速，沒有就自動用 CPU"
 }
