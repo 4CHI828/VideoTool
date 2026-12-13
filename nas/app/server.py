@@ -82,12 +82,26 @@ def ytdlp_path():
     return p if p.is_file() else Path(os.environ.get("YTDLP_BUILTIN", "/opt/yt-dlp"))
 
 
+_ytv = {}
+
+
 def ytdlp_version():
+    """yt-dlp 版本；同一個檔案（修改時間沒變）只問一次，省掉每次開網頁要等 1~2 秒"""
+    p = ytdlp_path()
     try:
-        r = subprocess.run([sys.executable, str(ytdlp_path()), "--version"], capture_output=True, text=True, timeout=30)
-        return r.stdout.strip() or "?"
+        key = (str(p), os.path.getmtime(p))
+    except OSError:
+        key = None
+    if key and _ytv.get("k") == key:
+        return _ytv["v"]
+    try:
+        r = subprocess.run([sys.executable, str(p), "--version"], capture_output=True, text=True, timeout=30)
+        v = r.stdout.strip() or "?"
     except Exception:
         return "?"
+    if key and v != "?":
+        _ytv.update(k=key, v=v)
+    return v
 
 
 def update_ytdlp():
@@ -173,8 +187,14 @@ def broadcast(ev, data):
             pass
 
 
+_hard = [False]          # 狀態改變（新增、完成、失敗…）要馬上存；只有進度變動就最多 20 秒存一次，少寫硬碟
+_saved = [0.0]
+
+
 def touch(j, force=False):
     _dirty[0] = True
+    if force:
+        _hard[0] = True
     now = time.time()
     if force or now - j.get("_sent", 0) > 0.4:
         j["_sent"] = now
@@ -258,7 +278,10 @@ def save_jobs():
                 pass
         if not _dirty[0]:
             continue
-        _dirty[0] = False
+        if not _hard[0] and time.time() - _saved[0] < 20:
+            continue
+        _dirty[0] = _hard[0] = False
+        _saved[0] = time.time()
         with _jlock:
             keep = [JOBS[i] for i in ORDER[-300:]]
             data = [{k: v for k, v in j.items() if not k.startswith("_")} for j in keep]
@@ -747,6 +770,8 @@ def add_jobs(body):
     if t == "split":
         src = str(safe(body["file"]))
         how, val = body.get("how", "every"), (body.get("value") or "").replace("，", " ").replace(",", " ").split()
+        if how not in ("every", "parts", "at", "clip", "delete", "lengths"):
+            raise ValueError(f"不支援的分割方式：{how}")
         if not val and how != "parts":
             raise ValueError("請填寫分割的時間或長度")
         args = ["split", src]
@@ -1796,8 +1821,26 @@ def name_parts(path):
     return {"檔名": stem, "主播": host, "標題": live_title, "日期": date, "時間": clock}
 
 
+_DUR_CACHE = {}
+
+
 def _dur_text(parts):
-    """影片總長度，例如 1小時23分；讀不到就空白"""
+    """影片總長度，例如 1小時23分；讀不到就空白（同一批檔案只讀一次，標題、說明、預覽共用）"""
+    try:
+        key = tuple((p, os.path.getsize(p)) for p in parts)
+    except OSError:
+        key = None
+    if key in _DUR_CACHE:
+        return _DUR_CACHE[key]
+    v = _dur_text_raw(parts)
+    if key and v:
+        if len(_DUR_CACHE) > 200:
+            _DUR_CACHE.clear()
+        _DUR_CACHE[key] = v
+    return v
+
+
+def _dur_text_raw(parts):
     tot = 0.0
     for p in parts:
         try:
@@ -1807,6 +1850,8 @@ def _dur_text(parts):
         except Exception:
             return ""
     m = int(tot // 60)
+    if m == 0:
+        return f"{int(tot)}秒"
     return f"{m // 60}小時{m % 60}分" if m >= 60 else f"{m}分"
 
 

@@ -196,3 +196,12 @@ html[data-theme=light] body{color:#222}
 /* 標題列內容也置中對齊內容區 */
 header{padding-left:max(16px,calc((100% - 1150px)/2 + 16px));padding-right:max(16px,calc((100% - 1150px)/2 + 16px))}
 header button{white-space:nowrap}.hdr-right{flex-wrap:nowrap}
+/* 手機：標題列按鈕換到第二行、可換行，不超出畫面 */
+@media (max-width:640px){
+ header{flex-wrap:wrap;gap:6px;padding:8px 10px!important}
+ header .ttl b{white-space:nowrap}
+ header .ttl span{display:none}
+ .hdr-right{flex-wrap:wrap!important;width:100%;justify-content:flex-start;gap:4px;margin-left:0}
+ .hdr-right #ver{width:100%;font-size:12px}
+ header button{padding:4px 8px;font-size:13px;min-height:32px}
+}

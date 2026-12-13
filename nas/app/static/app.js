@@ -511,6 +511,7 @@ function clockText(sec) {
 }
 function usedText(j) { return j.started ? "已用 " + clockText(Date.now() / 1000 + (j._skew || 0) - j.started) : ""; }
 setInterval(() => {                  // 已用時間每秒走
+  if (document.hidden) return;
   document.querySelectorAll("[data-used]").forEach(el => { const j = JOBS.get(+el.dataset.used); if (j) el.textContent = usedText(j); });
 }, 1000);
 
@@ -541,7 +542,7 @@ async function addSub() {
     $("#subUrl").value = ""; toast("已新增訂閱，會馬上檢查一次"); loadSubs();
   } catch (e) { toast(e.message); }
 }
-setInterval(loadSubs, 30000);
+setInterval(() => { if (!document.hidden) loadSubs(); }, 30000);
 
 // ───────── 上傳 ─────────
 async function pickUploadFile() {
@@ -931,7 +932,7 @@ async function addLive() {
     $("#lvUrl").value = ""; toast("已新增，正在檢查是否開播"); setTimeout(loadLive, 500); setTimeout(loadLive, 8000);
   } catch (e) { toast(e.message); }
 }
-setInterval(loadLive, 30000);
+setInterval(() => { if (!document.hidden) loadLive(); }, 30000);
 
 // ───────── 自動上傳（上傳分頁）─────────
 let AU_WS = null;
@@ -1074,7 +1075,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 });
 document.addEventListener("click", e => { if (e.target.closest("#tabs button[data-tab=upload]")) loadAutoUpload(true); });
-setInterval(() => { if (!$("#tab-upload").classList.contains("hidden") && $("#tab-upload").offsetParent) loadAutoUpload(false); }, 15000);
+setInterval(() => { if (!document.hidden && !$("#tab-upload").classList.contains("hidden") && $("#tab-upload").offsetParent) loadAutoUpload(false); }, 15000);
 
 // ───────── 磁碟空間警告 ─────────
 async function checkDisk() {
@@ -1082,7 +1083,9 @@ async function checkDisk() {
   if (r.low) { bar.textContent = `⚠ NAS 磁碟空間不足：剩 ${human(r.free)}（低於 ${human(r.min)}），下載與轉檔已暫停，清出空間後會自動繼續`; bar.classList.remove("hidden"); }
   else bar.classList.add("hidden");
 }
-checkDisk(); setInterval(checkDisk, 60000);
+checkDisk(); setInterval(() => { if (!document.hidden) checkDisk(); }, 60000);
+// 分頁切回來時馬上更新一次（背景時不輪詢，省 NAS 資源）
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { loadSubs(); loadLive(); checkDisk(); } });
 
 
 // 字體大小 A− / A+（記在這個瀏覽器）

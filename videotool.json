@@ -1,10 +1,10 @@
 {
-  "version": "2026-12-11 19:40",
+  "version": "2026-12-13 17:30",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "fa30d416185386c3a102cada50803e9202e59ce80da5e29a96a82390a91c4f83",
-  "size": 14435713,
-  "notes": "壓縮、轉檔可用 NVIDIA 顯示卡加速，沒有就自動用 CPU"
+  "sha256": "df19fa3acbd44134d0e0e8190979c128d2272214b4d260fbaf1b55847fb9f5dc",
+  "size": 14435938,
+  "notes": "修正多目的地上傳通知名稱；NAS 加速與手機標題列修正"
 }
