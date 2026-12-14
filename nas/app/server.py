@@ -1943,7 +1943,7 @@ def auto_hist_add(j):
         pts = j["spec"].get("parts") or []
         with open(CONF / "upload_log.jsonl", "a", encoding="utf-8") as lf:
             lf.write(json.dumps({"t": time.time(), "host": host_of(pts[0]) if pts else "", "state": j["state"],
-                                 "size": sum(os.path.getsize(p) for p in pts if os.path.exists(p))}, ensure_ascii=False) + "\n")
+                                 "size": j["spec"].get("size") or _sizes(pts)}, ensure_ascii=False) + "\n")
     except Exception:
         pass
     h = _jload(AUTO_HIST, [])
@@ -2084,7 +2084,7 @@ def watch_scan_one(w, others):
                 auto_hist_skip(first.name, int(total), minlen)
                 continue
         tpl = st.get("up_tpl") or {}
-        sp = {"path": parts[0], "targets": ["yt"],
+        sp = {"path": parts[0], "targets": ["yt"], "size": _sizes(parts),
               "title": render_tpl(w.get("title") or tpl.get("title") or "{檔名}", parts),
               "desc": render_tpl(w.get("desc") or tpl.get("desc") or "", parts, 5000), "tags": w.get("tags") or "",
               "privacy": w.get("privacy") or st.get("watch_privacy", "public"), "playlist": w.get("playlist") or "",
@@ -2098,6 +2098,17 @@ def watch_scan_one(w, others):
             title = f"自動上傳 YouTube：{first.name}"
         new_job("upload", title, sp)
         log("錄影自動上傳：", ", ".join(parts))
+
+
+def _sizes(paths):
+    """檔案大小總和（建立工作時就記下，上傳後檔案會被移走，就讀不到了）"""
+    n = 0
+    for p in paths:
+        try:
+            n += os.path.getsize(p)
+        except OSError:
+            pass
+    return n
 
 
 def watch_loop():
