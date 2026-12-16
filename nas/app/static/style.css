@@ -205,3 +205,11 @@ header button{white-space:nowrap}.hdr-right{flex-wrap:nowrap}
  .hdr-right #ver{width:100%;font-size:12px}
  header button{padding:4px 8px;font-size:13px;min-height:32px}
 }
+
+/* 手機：卡片與按鈕更緊湊 */
+@media (max-width:640px){
+ .wcard{padding:8px!important;gap:6px}
+ .panel .row{gap:6px;margin:6px 0}
+ .pbody{padding:8px!important}
+ .au-act button{margin:2px 0}
+}

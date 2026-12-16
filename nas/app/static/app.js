@@ -668,8 +668,12 @@ function connectEvents() {
   });
   es.onerror = () => { es.close(); setTimeout(() => { loadJobs(); connectEvents(); }, 3000); };
 }
+let JOBS_KEY = "";
 async function loadJobs() {
   const js = await api("/api/jobs");
+  const key = JSON.stringify(js.jobs);
+  if (key === JOBS_KEY) return;                 // 內容沒變就不重畫，省 CPU 也不會閃
+  JOBS_KEY = key;
   $("#jobs").innerHTML = ""; JOBS.clear();
   for (const j of js.jobs) { JOBS.set(j.id, j); renderJob(j); }
   if (!js.jobs.length) $("#jobs").innerHTML = `<div class="empty" id="noJobs">還沒有工作</div>`;
@@ -938,9 +942,13 @@ setInterval(() => { if (!document.hidden) loadLive(); }, 30000);
 let AU_WS = null;
 let AU_MODELS = [];   // 字幕可選的模型（從 /api/models 讀）
 function fmtLeft(sec) { sec = Math.max(0, Math.round(sec)); const m = Math.floor(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} 小時 ${m % 60} 分` : `${m} 分 ${sec % 60} 秒`; }
+let AU_LAST = "";
 async function loadAutoUpload(full) {
   const box = $("#auPending"); if (!box) return;
   const r = await api("/api/autoupload").catch(() => null); if (!r) return;
+  const auKey = JSON.stringify(r);
+  if (!full && auKey === AU_LAST && AU_WS !== null) return;   // 內容沒變就不重畫
+  AU_LAST = auKey;
   if (full || AU_WS === null) {
     api("/api/models").then(m => { AU_MODELS = m.models || []; fillUSubModel(); if (AU_WS) drawAuWS(); }).catch(() => {});
     AU_WS = r.watches.filter(w => w.action === "upload").map(w => ({dir: w.dir, gap: w.gap || 30, title: w.title || "", desc: w.desc || "", privacy: w.privacy || "", tags: w.tags || "", playlist: w.playlist || "", minlen: w.minlen ?? 3, subs: !!w.subs, sub_model: w.sub_model || "", manual: !!w.manual, window: w.window || ""}));

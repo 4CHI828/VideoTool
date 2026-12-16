@@ -1426,6 +1426,9 @@ def fb_extract(url, log=None):
 # ───────────── 錯誤訊息翻成中文 ─────────────
 ERRORS = [
     (("小紅書要求登入",), "小紅書需要登入或完整網址", None),
+    (("your ip address is blocked", "ip address is blocked", "blocked from accessing", "ip is blocked"), "IP 被網站擋住",
+     "網站擋住了這台裝置的網路位置（IP）。請切換網路（Wi‑Fi 與行動數據互換）後再試，或過幾個小時再試；"
+     "用電腦版或 NAS 網頁版下載也可以（它們用的是另一個網路位置）。"),
     (("universal data for rehydration", "讀不到 tiktok"), "TikTok 讀取失敗",
      "TikTok 擋下了下載引擎（或網頁改版）。請先按「安裝／更新下載引擎」更新；還是不行就把瀏覽器匯出的 cookies.txt "
      "放在程式資料夾再試。"),
@@ -1479,7 +1482,7 @@ ERRORS = [
     (("http error 429", "too many requests", "rate-limit", "rate limit", "please wait a few minutes"), "下載太頻繁",
      "網站暫時限制了下載（太頻繁）。請等 10～30 分鐘再試，並把「同時下載」調成 1。登入（cookies.txt）也有幫助。"),
     (("http error 401", "login required", "log in", "login_required", "requires authentication",
-      "you need to log in", "use --cookies", "cookies"), "需要登入",
+      "you need to log in", "use --cookies"), "需要登入",
      "這個內容需要登入才能看（例如限時動態、私人帳號、部分 Facebook 影片）。"
      "請用瀏覽器擴充功能（例如 Get cookies.txt LOCALLY）匯出 cookies.txt，放在程式資料夾後再試。"),
     (("http error 403", "forbidden"), "網站拒絕（403）",
@@ -1500,7 +1503,7 @@ ERRORS = [
      "網站改版了，下載引擎暫時抓不到。請按「安裝／更新下載引擎」更新到最新版後再試。"),
     (("timed out", "timeout", "connection reset", "connection aborted", "connection refused", "getaddrinfo",
       "name or service not known", "network is unreachable", "temporary failure", "urlopen error",
-      "remote end closed", "ssl"), "網路問題",
+      "remote end closed", "ssl error", "sslerror", "certificate verify failed"), "網路問題",
      "網路連線有問題（逾時或被中斷）。請確認網路正常後再試；用公司或學校網路時可能被防火牆擋住。"),
     (("no space left", "errno 28", "disk full"), "磁碟空間不足",
      "儲存的磁碟空間不夠了，請清出空間或換一個儲存資料夾。"),

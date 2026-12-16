@@ -114,7 +114,7 @@ def explain(msg):
 def ytdlp_cmd():
     return [sys.executable, os.environ["YTDLP"], "--js-runtimes",
             os.environ.get("JS_RUNTIMES") or "quickjs:" + os.environ.get("QJS", ""),
-            "--remote-components", "ejs:github", "--no-cache-dir"]
+            "--remote-components", "ejs:github"]     # 不再加 --no-cache-dir：讓 yt-dlp 快取解題元件，啟動較快、離線也能用
 
 
 def ytdlp_once(job, fmt, k, n, info_json=None, audio_m4a=False, no_imp=False):

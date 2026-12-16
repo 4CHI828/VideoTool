@@ -343,6 +343,11 @@ _FRIENDLY = [
     ("Sign in to confirm", "網站要求登入才能看，請到設定上傳 cookies.txt"),
     ("login required", "這個內容需要登入，請先上傳 cookies.txt"),
     ("Private video", "這是私人影片，需要有權限的帳號登入"),
+    ("Your IP address is blocked", "網站擋住了這台機器的 IP：換網路或稍後再試；仍不行可匯入登入後的 cookies"),
+    ("is blocked", "網站擋住了這台機器的 IP：換網路或稍後再試"),
+    ("Unsupported URL", "不支援這個網址，請確認是影片頁的連結"),
+    ("Requested format is not available", "找不到指定的畫質，請到設定換一個畫質"),
+    ("HTTP Error 401", "需要登入（401），請上傳登入後的 cookies"),
     ("Video unavailable", "影片已被移除或無法觀看"),
     ("HTTP Error 403", "網站拒絕連線（403），可能要更新下載引擎或登入"),
     ("HTTP Error 404", "找不到這個網址（404），影片可能被刪除"),
@@ -756,7 +761,7 @@ def add_jobs(body):
         ids = []
         for fpath in files:                                 # 多個檔案：每個檔案一個上傳工作
             src = str(safe(fpath))
-            sp = {"path": src, "targets": targets,
+            sp = {"path": src, "targets": targets, "size": _sizes([src]), "host": host_of(src),
                   "title": render_tpl(body.get("title") or "{檔名}", [src]),
                   "desc": render_tpl(body.get("desc") or "", [src], 5000),
                   "tags": body.get("tags") or "", "privacy": body.get("privacy") or "unlisted",
@@ -940,12 +945,7 @@ class H(BaseHTTPRequestHandler):
                                 "google_client": bool(up.google_client()), "bili": up.bili_logged_in(),
                                 "bili_user": (up.bili_user() if up.bili_logged_in() else "")})
             if path == "/api/upstats":
-                rows = []
-                try:
-                    for ln in (CONF / "upload_log.jsonl").read_text("utf-8").splitlines():
-                        rows.append(json.loads(ln))
-                except (OSError, ValueError):
-                    pass
+                rows = _upload_log_rows()
                 mon = time.strftime("%Y-%m")
                 def agg(rs):
                     hs = {}
@@ -976,7 +976,9 @@ class H(BaseHTTPRequestHandler):
                 return self.ok({"subs": [{k: v for k, v in x.items() if k != "seen"} | {"seen_n": len(x.get("seen") or [])} for x in subs_load()]})
             if path == "/api/jobs":
                 with _jlock:
-                    return self.ok({"jobs": [summary(JOBS[i]) for i in ORDER[-300:]]})
+                    fin = [i for i in ORDER if JOBS[i]["state"] not in ("run", "wait")][-100:]
+                    keep = set(fin) | {i for i in ORDER if JOBS[i]["state"] in ("run", "wait")}
+                    return self.ok({"jobs": [summary(JOBS[i]) for i in ORDER if i in keep]})
             if path.startswith("/api/jobs/"):
                 j = JOBS.get(int(path.split("/")[3]))
                 if not j:
@@ -1790,13 +1792,20 @@ def watch_baseline(wd):
     return n
 
 
+def _clean_name(n):
+    """去掉表情符號與裝飾符號，讓同一個主播的名稱統計時合在一起（例如「🍔🎤⁰³²⁰」）"""
+    n = re.sub(r"[\u2070-\u209f\u00b2\u00b3\u00b9]", "", n)     # 上標數字
+    n = re.sub(r"[^\w\s()（）\-]", "", n)
+    return re.sub(r"\s+", " ", n).strip() or n.strip()
+
+
 def host_of(path):
     """主播名稱：bililive-go「[時間][主播][標題]」取第二個括號；DouyinLiveRecorder「主播_2026-12-05_20-01-00(_001)」取日期前面的名稱；
     都沒有就用所在資料夾名稱"""
     p = Path(path)
     tags = re.findall(r"\[([^\]]+)\]", p.stem)
     if len(tags) >= 3:
-        return tags[1]
+        return _clean_name(tags[1])
     m = re.match(r"^(.+?)[_\- ]+\d{4}-\d{2}-\d{2}[ _T]\d{2}[-_:]\d{2}", p.stem)
     if m and m[1].strip():
         return m[1].strip()
@@ -1940,10 +1949,12 @@ def auto_hist_add(j):
     else:
         notify(f"✘ 自動上傳失敗：{name}\n{j.get('status', '')}", "fail")
     try:
-        pts = j["spec"].get("parts") or []
+        sp = j["spec"]
+        src0 = (sp.get("parts") or [sp.get("path") or ""])[0]
         with open(CONF / "upload_log.jsonl", "a", encoding="utf-8") as lf:
-            lf.write(json.dumps({"t": time.time(), "host": host_of(pts[0]) if pts else "", "state": j["state"],
-                                 "size": j["spec"].get("size") or _sizes(pts)}, ensure_ascii=False) + "\n")
+            lf.write(json.dumps({"t": time.time(), "host": sp.get("host") or (host_of(src0) if src0 else ""),
+                                 "state": j["state"], "size": sp.get("size") or _sizes(sp.get("parts") or [src0])},
+                                ensure_ascii=False) + "\n")
     except Exception:
         pass
     h = _jload(AUTO_HIST, [])
@@ -2084,7 +2095,7 @@ def watch_scan_one(w, others):
                 auto_hist_skip(first.name, int(total), minlen)
                 continue
         tpl = st.get("up_tpl") or {}
-        sp = {"path": parts[0], "targets": ["yt"], "size": _sizes(parts),
+        sp = {"path": parts[0], "targets": ["yt"], "size": _sizes(parts), "host": host_of(parts[0]),
               "title": render_tpl(w.get("title") or tpl.get("title") or "{檔名}", parts),
               "desc": render_tpl(w.get("desc") or tpl.get("desc") or "", parts, 5000), "tags": w.get("tags") or "",
               "privacy": w.get("privacy") or st.get("watch_privacy", "public"), "playlist": w.get("playlist") or "",
@@ -2098,6 +2109,28 @@ def watch_scan_one(w, others):
             title = f"自動上傳 YouTube：{first.name}"
         new_job("upload", title, sp)
         log("錄影自動上傳：", ", ".join(parts))
+
+
+_LOGC = {"key": None, "rows": []}
+
+
+def _upload_log_rows():
+    """上傳記錄只在檔案有變動時重新讀取"""
+    p = CONF / "upload_log.jsonl"
+    try:
+        st = p.stat()
+    except OSError:
+        return []
+    key = (st.st_mtime_ns, st.st_size)
+    if _LOGC["key"] != key:
+        rows = []
+        for ln in p.read_text("utf-8").splitlines():
+            try:
+                rows.append(json.loads(ln))
+            except ValueError:
+                continue
+        _LOGC.update(key=key, rows=rows)
+    return _LOGC["rows"]
 
 
 def _sizes(paths):
