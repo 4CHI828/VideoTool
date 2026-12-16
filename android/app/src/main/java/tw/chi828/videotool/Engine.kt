@@ -59,7 +59,8 @@ object Engine {
             ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
                 .putLong("ytUpdate", System.currentTimeMillis()).apply()
             val v = YoutubeDL.getInstance().versionName(ctx) ?: ""
-            if (st == YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE) "下載引擎已經是最新版 $v" else "下載引擎已更新到 $v"
+            val g = try { "；gallery-dl " + GalleryDl.install(ctx) } catch (e: Exception) { "；gallery-dl 安裝失敗：${e.message}" }
+            (if (st == YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE) "下載引擎已經是最新版 $v" else "下載引擎已更新到 $v") + g
         } catch (e: Throwable) {
             "更新失敗：${e.message ?: e}"
         }
@@ -90,6 +91,7 @@ object Engine {
             put("PYTHONIOENCODING", "utf-8")
             put("PYTHONUTF8", "1")
             put("YTDLP", File(base, "yt-dlp/yt-dlp").absolutePath)
+            if (GalleryDl.installed(ctx)) put("PYTHONPATH", GalleryDl.dir(ctx).absolutePath)   // gallery-dl（有安裝才設定）
             put("FFMPEG", "$nat/libffmpeg.so")
             put("FFPROBE", "$nat/libffprobe.so")
             put("QJS", "$nat/libqjs.so")

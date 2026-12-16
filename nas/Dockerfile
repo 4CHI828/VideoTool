@@ -18,6 +18,9 @@ RUN curl -fsSL -o /tmp/deno.zip https://github.com/denoland/deno/releases/latest
  && curl -fsSL -o /opt/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp \
  && python3 /opt/yt-dlp --version
 
+# gallery-dl：yt-dlp 不支援的一般網站圖片、相簿備援（純 Python，pip 安裝）
+RUN pip install --no-cache-dir gallery-dl && python3 -m gallery_dl --version
+
 # 語音轉字幕（SenseVoice、Qwen3 用 sherpa-onnx；Whisper、Breeze 用 pywhispercpp，都是 Python 版）
 RUN pip install --no-cache-dir sherpa-onnx pywhispercpp numpy \
  && python3 -c "import sherpa_onnx, numpy, pywhispercpp; print('sherpa-onnx', sherpa_onnx.__version__)"

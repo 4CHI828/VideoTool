@@ -584,6 +584,42 @@ def douyin_ytdlp(job):
     return ytdlp_download(dict(job, url=url), "mp4", 0, 1)
 
 
+def gdl_available():
+    """gallery-dl 有裝才會用（NAS 的 Docker 映像會裝；手機／電腦版沒裝就自動略過）"""
+    import importlib.util
+    return importlib.util.find_spec("gallery_dl") is not None
+
+
+def gdl_download(job):
+    """yt-dlp 不支援的網址（一般網站的圖片、相簿）改用 gallery-dl 下載。
+    只處理網站本身允許下載的內容；不會用來繞過網站的 IP 限制或登入限制。"""
+    dest = Path(job["out"])
+    dest.mkdir(parents=True, exist_ok=True)
+    before = {p for p in dest.rglob("*") if p.is_file()}
+    cmd = [sys.executable, "-m", "gallery_dl", "-D", str(dest), "--no-mtime", job["url"]]
+    log("改用 gallery-dl 下載（yt-dlp 不支援這個網址）…")
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    tail = []
+    for line in p.stdout:
+        if cancelled():
+            p.kill()
+            raise KeyboardInterrupt
+        line = line.rstrip()
+        if line:
+            tail = (tail + [line])[-8:]
+            if not line.startswith("#"):             # 「# 路徑」是已經下載過、略過的檔案
+                log(line[:200])
+    rc = p.wait()
+    new = sorted((x for x in dest.rglob("*") if x.is_file() and x not in before), key=lambda x: x.name)
+    if rc != 0 and not new:
+        raise RuntimeError("gallery-dl 下載失敗：" + (tail[-1] if tail else f"代碼 {rc}"))
+    for x in new:
+        kind = "video" if x.suffix.lower() in (".mp4", ".mov", ".webm", ".mkv", ".m4v") else "photo"
+        emit("file", path=str(x), kind=kind)
+    if not new:
+        log("gallery-dl 完成，但沒有新檔案（可能已經下載過）。")
+
+
 def run_job(job):
     if job.get("tool"):                     # 手機上的影片工具（壓縮、轉 MP3、剪輯、合併）
         import tools
@@ -612,6 +648,9 @@ def run_job(job):
         try:
             out = ytdlp_download(job, f, k, len(fmts))
         except RuntimeError as e:
+            if re.search(r"unsupported url|no suitable extractor", str(e), re.I) and gdl_available():
+                gdl_download(job)
+                return
             if f != "mp3" or explain(str(e))[0] != "影片沒有聲音":
                 raise
             if "mp4" in fmts:
