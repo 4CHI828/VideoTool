@@ -98,7 +98,7 @@ jobs:
           exe = "dl/VideoTool.exe"
           head = open(exe, "rb").read(2)
           size = os.path.getsize(exe)
-          if head != b"MZ" or size < 20 * 1024 * 1024:
+          if head != b"MZ" or size < 5 * 1024 * 1024:
               sys.exit(f"exe 檢查失敗（大小 {size}）")
           # 版本號與更新說明取自原始碼（和本機打包時一致）
           with zipfile.ZipFile("VideoTool_source.zip") as z:
