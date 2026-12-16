@@ -5,6 +5,8 @@ name: 電腦版 打包（Windows）
 
 on:
   workflow_dispatch:
+  push:
+    branches: [test/desktop-build]   # 測試分支用
 
 permissions:
   contents: read
