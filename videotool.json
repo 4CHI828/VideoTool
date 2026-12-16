@@ -1,10 +1,10 @@
 {
-  "version": "2026-12-13 17:30",
+  "version": "2026-12-17 09:00",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "df19fa3acbd44134d0e0e8190979c128d2272214b4d260fbaf1b55847fb9f5dc",
-  "size": 14435938,
-  "notes": "修正多目的地上傳通知名稱；NAS 加速與手機標題列修正"
+  "sha256": "d323d89f416c632d7c1330e23c9b5a90811b9d4424276f31c50efbc22bf35d12",
+  "size": 16437777,
+  "notes": "電腦版：「安裝／更新下載引擎」會一併安裝 gallery-dl；yt-dlp 不支援的網址（一般網站的圖片、相簿）會改用 gallery-dl 下載。網站的 IP 或登入限制仍然適用"
 }
