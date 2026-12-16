@@ -1,0 +1,138 @@
+name: 電腦版 打包（Windows）
+
+# 從原始碼在 GitHub 上打包電腦版 exe。
+# - 只按「Run workflow」（publish 留空）：只產生 artifact，不改 repo。
+# - publish = true：把新 exe 放進 repo、更新 videotool.json／changelog.json，然後觸發「電腦版」發布。
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "打包後直接發布（會更新 repo 內的 exe 和版本檔）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安裝打包工具與相依套件
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller tkinterdnd2
+
+      - name: 取出原始碼
+        shell: pwsh
+        run: Expand-Archive -Path VideoTool_source.zip -DestinationPath build_src -Force
+
+      - name: 打包 VideoTool.exe（PyInstaller）
+        shell: pwsh
+        working-directory: build_src
+        run: |
+          python -m PyInstaller --noconfirm --onefile --windowed `
+            --name VideoTool `
+            --collect-all tkinterdnd2 `
+            --hidden-import tkinter `
+            video_tool_gui.py
+          if (-not (Test-Path dist/VideoTool.exe)) { throw "打包失敗：找不到 dist/VideoTool.exe" }
+
+      - name: 組合發行資料夾
+        shell: pwsh
+        run: |
+          # 圖示、ffmpeg、語音辨識、yt-dlp、deno 等大型外部工具沿用 repo 內已放好的檔案
+          $dst = "release/VideoTool"
+          New-Item -ItemType Directory -Force -Path $dst | Out-Null
+          Copy-Item build_src/dist/VideoTool.exe "$dst/VideoTool.exe" -Force
+          foreach ($item in @("ffmpeg", "sherpa", "whisper", "yt-dlp.exe", "deno.exe", "使用說明.txt")) {
+            if (Test-Path "VideoTool/$item") { Copy-Item "VideoTool/$item" $dst -Recurse -Force }
+          }
+          Copy-Item build_src/dist/VideoTool.exe release/VideoTool.exe -Force
+          Compress-Archive -Path $dst -DestinationPath release/VideoTool-Windows.zip -Force
+
+      - name: 計算檢查碼
+        shell: pwsh
+        run: |
+          Get-FileHash release/VideoTool.exe -Algorithm SHA256 | Format-List | Out-File release/SHA256.txt -Encoding utf8
+          Get-Content release/SHA256.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VideoTool-Windows-build
+          path: |
+            release/VideoTool.exe
+            release/VideoTool-Windows.zip
+            release/SHA256.txt
+          retention-days: 14
+
+  publish:
+    if: ${{ inputs.publish }}
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ github.token }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: VideoTool-Windows-build
+          path: dl
+
+      - name: 更新 exe 與版本檔
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, re, shutil, sys, zipfile
+          exe = "dl/VideoTool.exe"
+          head = open(exe, "rb").read(2)
+          size = os.path.getsize(exe)
+          if head != b"MZ" or size < 20 * 1024 * 1024:
+              sys.exit(f"exe 檢查失敗（大小 {size}）")
+          # 版本號與更新說明取自原始碼（和本機打包時一致）
+          with zipfile.ZipFile("VideoTool_source.zip") as z:
+              gui = z.read("video_tool_gui.py").decode("utf-8")
+              cl = z.read("changelog.py").decode("utf-8")
+          m = re.search(r'APP_UPDATED = "([^"]+)"', gui)
+          ver = m.group(1)
+          ns = {}
+          exec(compile(cl, "changelog.py", "exec"), ns)
+          entry = ns["CHANGELOG"][0]
+          assert entry[0] == ver, f"changelog 第一筆 {entry[0]} 和 APP_UPDATED {ver} 不一致"
+          items = entry[1]
+          shutil.copyfile(exe, "VideoTool/VideoTool.exe")
+          shutil.copyfile(exe, "VideoTool.exe")
+          sha = hashlib.sha256(open(exe, "rb").read()).hexdigest()
+          meta = {
+              "version": ver,
+              "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
+              "exe_mirrors": ["https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"],
+              "sha256": sha,
+              "size": size,
+              "notes": items[0] if items else "",
+          }
+          json.dump(meta, open("videotool.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+          log = json.load(open("changelog.json", encoding="utf-8"))
+          log = [e for e in log if e.get("version") != ver]
+          log.insert(0, {"version": ver, "items": items})
+          json.dump(log, open("changelog.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+          print("版本", ver, "sha256", sha, "size", size)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add VideoTool/VideoTool.exe VideoTool.exe videotool.json changelog.json
+          git commit -m "電腦版發布：$(python3 -c "import json;print(json.load(open('videotool.json'))['version'])")（自動打包）"
+          git push origin HEAD:main
+          # 用 workflow_dispatch 觸發電腦版發布（GITHUB_TOKEN 推送的 commit 不會自動觸發其他 workflow）
+          gh workflow run desktop.yml --ref main
