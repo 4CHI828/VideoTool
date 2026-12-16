@@ -1,0 +1,69 @@
+name: 電腦版 打包（Windows）
+
+# 從原始碼在 GitHub 上打包電腦版 exe。只產生下載用的檔案（Actions 的 artifact），
+# 不會改動 Releases 或 videotool.json；確認沒問題後再手動放到 VideoTool/ 並發布。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安裝打包工具與相依套件
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller tkinterdnd2
+
+      - name: 取出原始碼
+        shell: pwsh
+        run: |
+          Expand-Archive -Path VideoTool_source.zip -DestinationPath build_src -Force
+
+      - name: 打包 VideoTool.exe（PyInstaller）
+        shell: pwsh
+        working-directory: build_src
+        run: |
+          python -m PyInstaller --noconfirm --onefile --windowed `
+            --name VideoTool `
+            --collect-all tkinterdnd2 `
+            --hidden-import tkinter `
+            video_tool_gui.py
+          if (-not (Test-Path dist/VideoTool.exe)) { throw "打包失敗：找不到 dist/VideoTool.exe" }
+
+      - name: 組合發行資料夾
+        shell: pwsh
+        run: |
+          # 圖示、ffmpeg、語音辨識、yt-dlp、deno 等大型外部工具沿用 repo 內已放好的檔案
+          $dst = "release/VideoTool"
+          New-Item -ItemType Directory -Force -Path $dst | Out-Null
+          Copy-Item build_src/dist/VideoTool.exe "$dst/VideoTool.exe" -Force
+          foreach ($item in @("ffmpeg", "sherpa", "whisper", "yt-dlp.exe", "deno.exe", "使用說明.txt")) {
+            if (Test-Path "VideoTool/$item") { Copy-Item "VideoTool/$item" $dst -Recurse -Force }
+          }
+          Copy-Item build_src/dist/VideoTool.exe release/VideoTool.exe -Force
+          Compress-Archive -Path $dst -DestinationPath release/VideoTool-Windows.zip -Force
+
+      - name: 計算檢查碼
+        shell: pwsh
+        run: |
+          Get-FileHash release/VideoTool.exe -Algorithm SHA256 | Format-List | Out-File release/SHA256.txt -Encoding utf8
+          Get-Content release/SHA256.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VideoTool-Windows-build
+          path: |
+            release/VideoTool.exe
+            release/VideoTool-Windows.zip
+            release/SHA256.txt
+          retention-days: 14
