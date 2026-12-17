@@ -771,6 +771,10 @@ async function checkUpdate(manual) {
     bar.innerHTML = `有新版本 ${esc(r.latest)}（目前 ${esc(r.current)}）　${esc(r.notes || "")}<button class="accent" id="doUp">立即更新</button>`;
     bar.classList.remove("hidden");
     $("#doUp").onclick = async () => {
+      // 更新會重新啟動程式，正在進行的工作會被中斷，先確認
+      const jl = await api("/api/jobs").catch(() => ({jobs: []}));
+      const busy = (jl.jobs || []).filter(j => j.state === "run" || j.state === "wait").length;
+      if (busy && !confirm(`還有 ${busy} 個工作進行中（下載、轉檔、字幕或上傳）。\n更新會中斷這些工作，確定現在更新嗎？`)) return;
       $("#doUp").disabled = true; $("#doUp").textContent = "更新中…";
       const u = await api("/api/update", {}).catch(() => null);
       if (u && u.updated) { toast("更新完成，重新啟動中…", 8000); setTimeout(() => hardReload(), 8000); }
@@ -1142,19 +1146,42 @@ function totalEta(list) {
   const box = document.querySelector('[data-fold="u5"]');
   if (!box) return;
   const gb = b => (b / 1073741824).toFixed(1) + " GB";
-  const table = o => {
+  const table = (o, del) => {
     const rows = Object.entries(o).sort((a, b) => b[1].ok - a[1].ok);
     if (!rows.length) return '<div class="empty">還沒有資料</div>';
-    return '<table><tr><th>主播</th><th>成功</th><th>失敗</th><th>大小</th></tr>' +
-      rows.map(([h, e]) => `<tr><td>${esc(h)}</td><td>${e.ok}</td><td>${e.fail}</td><td>${gb(e.size)}</td></tr>`).join("") + "</table>";
+    return '<table><tr><th>主播</th><th>成功</th><th>失敗</th><th>大小</th>' + (del ? '<th></th>' : '') + '</tr>' +
+      rows.map(([h, e]) => `<tr><td>${esc(h)}</td><td>${e.ok}</td><td>${e.fail}</td><td>${gb(e.size)}</td>` +
+        (del ? `<td><button class="small" data-del-host="${esc(h)}">刪除</button></td>` : '') + '</tr>').join("") + "</table>";
+  };
+  const del = async body => {
+    const r = await api("/api/upstats/delete", body).catch(() => null);
+    if (r) { toast(`已刪除 ${r.deleted} 筆紀錄`); load(); }
   };
   const load = async () => {
     const r = await api("/api/upstats").catch(() => null);
     if (!r) { $("#upStats").textContent = "讀取失敗"; return; }
     const sum = o => Object.values(o).reduce((s, e) => ({ok: s.ok + e.ok, size: s.size + e.size}), {ok: 0, size: 0});
-    const m = sum(r.this), t = sum(r.all);
+    const m = sum(r.this), t = sum(r.all), w = sum(r.week || {});
     $("#stSum").textContent = `${r.month} 上傳 ${m.ok} 支（${gb(m.size)}）`;
-    $("#upStats").innerHTML = `<h4>本月（${r.month}）</h4>${table(r.this)}<h4>累計（從開始記錄）</h4>${table(r.all)}<div class="hint">累計共 ${t.ok} 支成功，${gb(t.size)}；NAS 剩餘空間 ${gb(r.disk.free)}</div>`;
+    const reasons = Object.entries(r.reasons || {}).sort((a, b) => b[1] - a[1]);
+    const reasonTbl = reasons.length
+      ? '<table><tr><th>失敗原因</th><th>次數</th></tr>' + reasons.map(([k, n]) => `<tr><td>${esc(k)}</td><td>${n}</td></tr>`).join("") + "</table>"
+      : '<div class="empty">沒有失敗紀錄</div>';
+    $("#upStats").innerHTML = `<h4>最近 7 天（${w.ok} 支成功，${gb(w.size)}）</h4>${table(r.week || {})}` +
+      `<h4>本月（${r.month}）</h4>${table(r.this)}<h4>累計（從開始記錄）</h4>${table(r.all, true)}<h4>失敗原因（累計）</h4>${reasonTbl}` +
+      `<div class="hint">累計共 ${t.ok} 支成功，${gb(t.size)}；NAS 剩餘空間 ${gb(r.disk.free)}</div>` +
+      (r.n_all ? `<div class="btnrow"><button class="danger" id="upDelAll">清空全部上傳紀錄</button></div>` : "");
   };
   box.addEventListener("toggle", () => { if (box.open) load(); });
+  box.addEventListener("click", e => {
+    const h = e.target.closest("[data-del-host]");
+    if (h) {
+      const host = h.dataset.delHost;
+      if (confirm(`要刪除「${host}」的所有上傳紀錄嗎？\n（只刪紀錄，不會刪影片或 YouTube 上的影片）`)) del({host});
+      return;
+    }
+    if (e.target.closest("#upDelAll")) {
+      if (confirm("要清空全部上傳紀錄嗎？\n（只刪紀錄，不會刪影片或 YouTube 上的影片，之後的統計會從零開始）")) del({all: true});
+    }
+  });
 })();

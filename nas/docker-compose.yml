@@ -12,6 +12,9 @@ services:
       # - /volume1/video:/data/video             # 其他要給影片工具用的資料夾，照這樣加
     devices:
       - /dev/dri:/dev/dri                        # Intel 顯示晶片（硬體轉檔）
+    dns:                                         # 查不到 github.com（更新程式用）時打開這兩行
+      - 8.8.8.8
+      - 1.1.1.1
     environment:
       - TZ=Asia/Taipei
     restart: unless-stopped

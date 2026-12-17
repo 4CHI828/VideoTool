@@ -213,3 +213,8 @@ header button{white-space:nowrap}.hdr-right{flex-wrap:nowrap}
  .pbody{padding:8px!important}
  .au-act button{margin:2px 0}
 }
+
+/* 上傳統計：刪除紀錄按鈕 */
+#upStats button.small { padding: 2px 8px; font-size: 12px; }
+#upStats button.danger { color: #c62828; border-color: #c62828; }
+#upStats .btnrow { margin-top: 10px; }

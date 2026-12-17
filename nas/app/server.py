@@ -360,6 +360,23 @@ _FRIENDLY = [
 ]
 
 
+def update_err(e):
+    """更新程式失敗時給使用者看的白話說明（原始訊息仍保留在後面，方便回報）"""
+    raw = str(e)
+    low = raw.lower()
+    if "name resolution" in low or "name or service not known" in low or "nodename nor servname" in low:
+        head = "NAS 連不到 GitHub（DNS 解析失敗）。請檢查 NAS 網路；或在 docker-compose 的 videotool 服務加上 dns 設定後重新建立容器"
+    elif "timed out" in low or "timeout" in low:
+        head = "連線 GitHub 逾時，請稍後再試"
+    elif "404" in low or "not found" in low:
+        head = "找不到更新檔（GitHub 上的發行版可能還沒完成）"
+    elif "更新檔內容不對" in raw:
+        head = "更新檔內容不對，已取消更新"
+    else:
+        head = "更新失敗"
+    return f"{head}（原始訊息：{raw[:200]}）"
+
+
 def friendly_err(msg):
     low = (msg or "").lower()
     for k, v in _FRIENDLY:
@@ -957,7 +974,14 @@ class H(BaseHTTPRequestHandler):
                             e["fail"] += 1
                     return hs
                 this = [r for r in rows if time.strftime("%Y-%m", time.localtime(r["t"])) == mon]
-                return self.ok({"month": mon, "this": agg(this), "all": agg(rows), "n_all": len(rows), "disk": disk_info()})
+                week = [r for r in rows if r["t"] >= time.time() - 7 * 86400]
+                reasons = {}
+                for r in rows:
+                    if r.get("state") != "done":
+                        k = r.get("reason") or "（舊紀錄，無原因）"
+                        reasons[k] = reasons.get(k, 0) + 1
+                return self.ok({"month": mon, "this": agg(this), "week": agg(week), "all": agg(rows), "n_all": len(rows),
+                                "reasons": reasons, "disk": disk_info()})
             if path == "/api/autoupload":
                 st = settings()
                 today = _jload(STATS_FILE, {}).get(yt_day(), 0)
@@ -1029,7 +1053,7 @@ class H(BaseHTTPRequestHandler):
                     return self.ok({"current": VERSION, "latest": info.get("version"), "notes": info.get("notes", ""),
                                     "newer": info.get("version", "") > VERSION})
                 except Exception as e:
-                    return self.fail(f"無法連線到更新網站：{e}")
+                    return self.fail(update_err(e))
             if path == "/api/ytdlp":
                 return self.ok({"version": ytdlp_version()})
             return self.fail("找不到", 404)
@@ -1385,10 +1409,24 @@ class H(BaseHTTPRequestHandler):
                 else:
                     (CONF / "cookies.txt").unlink(missing_ok=True)
                 return self.ok({"settings": self.public_settings()})
+            if path == "/api/upstats/delete":
+                b = self.body()
+                if b.get("all"):
+                    n = _log_delete(None)
+                elif "host" in b:
+                    n = _log_delete(str(b.get("host") or "（未知）"))
+                else:
+                    raise ValueError("請指定要刪除的主播或全部")
+                log("刪除上傳紀錄", "全部" if b.get("all") else b.get("host"), n, "筆")
+                return self.ok({"deleted": n})
             if path == "/api/ytdlp-update":
                 return self.ok({"version": update_ytdlp()})
             if path == "/api/update":
-                if not update_app():
+                try:
+                    updated = update_app()
+                except Exception as e:
+                    return self.fail(update_err(e))
+                if not updated:
                     return self.ok({"updated": False})
                 self.ok({"updated": True})
                 threading.Thread(target=lambda: (time.sleep(1), os._exit(42)), daemon=True).start()
@@ -1951,9 +1989,10 @@ def auto_hist_add(j):
     try:
         sp = j["spec"]
         src0 = (sp.get("parts") or [sp.get("path") or ""])[0]
-        with open(CONF / "upload_log.jsonl", "a", encoding="utf-8") as lf:
+        with _LOGLOCK, open(CONF / "upload_log.jsonl", "a", encoding="utf-8") as lf:
             lf.write(json.dumps({"t": time.time(), "host": sp.get("host") or (host_of(src0) if src0 else ""),
-                                 "state": j["state"], "size": sp.get("size") or _sizes(sp.get("parts") or [src0])},
+                                 "state": j["state"], "size": sp.get("size") or _sizes(sp.get("parts") or [src0]),
+                                 **({"reason": friendly_err(j.get("status", "")) or "其他"} if j["state"] != "done" else {})},
                                 ensure_ascii=False) + "\n")
     except Exception:
         pass
@@ -2112,6 +2151,33 @@ def watch_scan_one(w, others):
 
 
 _LOGC = {"key": None, "rows": []}
+_LOGLOCK = threading.Lock()          # 寫入與刪除紀錄共用，避免同時改檔案互相蓋掉
+
+
+def _log_delete(host=None):
+    """刪除上傳紀錄：host 為 None 就全部刪除，否則只刪該主播（「（未知）」對應空白主播）。回傳刪掉的筆數"""
+    p = CONF / "upload_log.jsonl"
+    with _LOGLOCK:
+        try:
+            lines = p.read_text("utf-8").splitlines()
+        except OSError:
+            return 0
+        keep, gone = [], 0
+        for ln in lines:
+            try:
+                r = json.loads(ln)
+            except ValueError:
+                keep.append(ln)          # 壞掉的行保留，不要誤刪
+                continue
+            if host is None or (r.get("host") or "（未知）") == host:
+                gone += 1
+            else:
+                keep.append(ln)
+        if gone:
+            tmp = p.with_suffix(".tmp")
+            tmp.write_text("".join(x + "\n" for x in keep), "utf-8")
+            os.replace(tmp, p)
+        return gone
 
 
 def _upload_log_rows():
