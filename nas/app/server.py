@@ -1409,8 +1409,7 @@ class H(BaseHTTPRequestHandler):
                 else:
                     (CONF / "cookies.txt").unlink(missing_ok=True)
                 return self.ok({"settings": self.public_settings()})
-            if path == "/api/upstats/delete":
-                b = self.body()
+            if path == "/api/upstats/delete":          # b 已在上面讀好，不能再讀一次（會是空的）
                 if b.get("all"):
                     n = _log_delete(None)
                 elif "host" in b:
