@@ -35,7 +35,7 @@ function showTab(name) {
   if (name === "upload" && typeof loadUploadAccounts === "function") loadUploadAccounts();   // 重新整理後直接停在「上傳」分頁時，帳號區也要載入
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
-document.querySelectorAll(".ttl a[data-go]").forEach(a => a.onclick = () => { showTab(a.dataset.go); window.scrollTo(0, 0); });
+
 
 // ───────── 對話框 ─────────
 function openModal(title, html) { $("#mTitle").textContent = title; $("#mBody").innerHTML = html; $("#modal").classList.remove("hidden"); }
@@ -418,7 +418,9 @@ async function startDownload() {
   const common = {type: "download", fmt: $("#dFmt").value, vq: $("#dVq").value, aq: $("#dAq").value, out};
   const singles = [];
   for (const u of urls) {
-    const isList = /[?&]list=(?!RD|UL)/.test(u) || /youtube\.com\/playlist\?/.test(u) || /youtube\.com\/(@|channel\/|c\/|user\/)/.test(u);
+    const isList = /[?&]list=(?!RD|UL)/.test(u) || /youtube\.com\/playlist\?/.test(u) || /youtube\.com\/(@|channel\/|c\/|user\/)/.test(u) ||
+      /space\.bilibili\.com\/\d+\/(video|lists|favlist|channel\/(seriesdetail|collectiondetail))/.test(u) ||
+      /bilibili\.com\/(medialist\/play|list\/)/.test(u);
     if (isList && confirm(`這是播放清單或頻道：\n${u}\n\n按「確定」下載整個清單（最多 500 部），按「取消」只下載這一部。`)) {
       let url = u;
       if (/youtube\.com\/(@|channel\/|c\/|user\/)/.test(u) && !/\/(videos|shorts|streams|playlists)/.test(u)) url = u.replace(/\/?(\?.*)?$/, "/videos$1");
@@ -428,6 +430,70 @@ async function startDownload() {
   if (singles.length) await api("/api/jobs", {...common, urls: singles});
   $("#dUrls").value = ""; toast(`已加入 ${urls.length} 個下載`); jobsIntoView();
 }
+
+// 貼上網址時先辨識網站、登入狀態（停下來 0.6 秒才查）
+(function () {
+  const ta = $("#dUrls"), box = $("#dHint");
+  if (!ta || !box) return;
+  let timer = 0, last = "";
+  ta.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const urls = (ta.value.match(/https?:\/\/[^\s"'<>，。]+/g) || []).slice(0, 20);
+      const key = urls.join("\n");
+      if (key === last) return;
+      last = key;
+      if (!urls.length) { box.innerHTML = ""; return; }
+      const r = await fetch("/api/siteinfo", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({urls})})
+        .then(x => x.json()).catch(() => null);
+      if (!r || !r.ok) return;
+      box.innerHTML = r.items.map(i => {
+        const warn = i.login === "expired" || (i.login === "none" && i.note);
+        const tag = i.login === "ok" ? "（已登入）" : "";
+        return `<div class="${warn ? "warn" : ""}">${esc(i.site)}${tag}${i.short ? "・短網址，下載時會自動還原" : ""}${i.note ? "：" + esc(i.note).replace(/\n/g, "<br>") : ""}</div>`;
+      }).join("");
+    }, 600);
+  });
+})();
+
+// 下載引擎自我測試
+(function () {
+  const box = document.querySelector('[data-fold="d4"]');
+  if (!box) return;
+  let URLS = {};
+  const draw = (res) => {
+    const by = Object.fromEntries((res || []).map(x => [x.site, x]));
+    $("#stList").innerHTML = '<table><tr><th>網站</th><th>測試網址</th><th>結果</th></tr>' + Object.keys(URLS).map(k => {
+      const x = by[k];
+      const out = !x ? '<span class="hint">還沒測</span>' : x.ok ? `<span class="ok">✔ 正常（${x.secs} 秒）</span>`
+        : `<span class="bad">✘ ${esc(x.short || "失敗")}</span><div class="hint">${esc((x.short === "未知錯誤" ? x.raw : x.detail || "").slice(0, 160))}</div>`;
+      return `<tr><td>${esc(k)}</td><td><input data-st="${esc(k)}" value="${esc(URLS[k] || "")}" placeholder="貼一個公開網址"></td><td>${out}</td></tr>`;
+    }).join("") + "</table>";
+  };
+  const load = async () => {
+    const r = await api("/api/selftest").catch(() => null);
+    if (!r) return;
+    URLS = r.urls || {};
+    draw(r.results);
+    if (r.t) $("#stTime").textContent = "上次測試：" + new Date(r.t * 1000).toLocaleString();
+  };
+  box.addEventListener("toggle", () => { if (box.open) load(); });
+  $("#stRun").onclick = async () => {
+    const urls = {};
+    document.querySelectorAll("#stList [data-st]").forEach(i => urls[i.dataset.st] = i.value.trim());
+    const n = Object.values(urls).filter(Boolean).length;
+    if (!n) return toast("請至少貼一個網址");
+    $("#stRun").disabled = true; $("#stMsg").textContent = `測試中（${n} 個網站，最多約 1～2 分鐘）…`;
+    try {
+      const r = await api("/api/selftest", {urls});
+      URLS = r.urls; draw(r.results);
+      $("#stTime").textContent = "上次測試：" + new Date(r.t * 1000).toLocaleString();
+      const bad = r.results.filter(x => !x.ok).length;
+      toast(bad ? `${bad} 個網站有問題` : "全部正常");
+    } catch (e) {}
+    $("#stRun").disabled = false; $("#stMsg").textContent = "";
+  };
+})();
 
 // ───────── 工作清單 ─────────
 function applyJobFilter() {
@@ -770,17 +836,35 @@ async function checkUpdate(manual) {
   if (r.newer) {
     bar.innerHTML = `有新版本 ${esc(r.latest)}（目前 ${esc(r.current)}）　${esc(r.notes || "")}<button class="accent" id="doUp">立即更新</button>`;
     bar.classList.remove("hidden");
-    $("#doUp").onclick = async () => {
-      // 更新會重新啟動程式，正在進行的工作會被中斷，先確認
-      const jl = await api("/api/jobs").catch(() => ({jobs: []}));
-      const busy = (jl.jobs || []).filter(j => j.state === "run" || j.state === "wait").length;
-      if (busy && !confirm(`還有 ${busy} 個工作進行中（下載、轉檔、字幕或上傳）。\n更新會中斷這些工作，確定現在更新嗎？`)) return;
-      $("#doUp").disabled = true; $("#doUp").textContent = "更新中…";
-      const u = await api("/api/update", {}).catch(() => null);
-      if (u && u.updated) { toast("更新完成，重新啟動中…", 8000); setTimeout(() => hardReload(), 8000); }
-    };
+    $("#doUp").onclick = () => runUpdate();
     if (manual) closeModal();
   } else if (manual) toast("已經是最新版 " + r.current);
+  return r;
+}
+
+let UPDATING = false;
+async function runUpdate() {
+  if (UPDATING) return;
+  // 更新會重新啟動程式，正在進行的工作會被中斷，先確認
+  const jl = await api("/api/jobs").catch(() => ({jobs: []}));
+  const busy = (jl.jobs || []).filter(j => j.state === "run" || j.state === "wait").length;
+  if (busy && !confirm(`還有 ${busy} 個工作進行中（下載、轉檔、字幕或上傳）。\n更新會中斷這些工作，確定現在更新嗎？`)) return;
+  UPDATING = true;
+  const b = $("#doUp"); if (b) { b.disabled = true; b.textContent = "更新中…"; }
+  toast("更新中，請稍候…", 8000);
+  const u = await api("/api/update", {}).catch(() => null);
+  UPDATING = false;
+  if (u && u.updated) { toast("更新完成，重新啟動中…", 8000); setTimeout(() => hardReload(), 8000); }
+  else if (b) { b.disabled = false; b.textContent = "立即更新"; }
+}
+
+// 點右上角的版本號：有新版就詢問後直接更新，沒有就顯示已是最新
+async function clickVersion() {
+  toast("檢查更新中…");
+  let r;
+  try { r = await api("/api/update"); } catch (e) { return; }
+  if (!r.newer) return toast("已經是最新版 " + r.current);
+  if (confirm(`有新版本 ${r.latest}（目前 ${r.current}）\n${r.notes || ""}\n\n要現在更新嗎？`)) runUpdate();
 }
 
 // ───────── 登入 ─────────
@@ -800,6 +884,7 @@ async function init() {
   if (a.need && !a.authed) return showLogin();
   INFO = await api("/api/info");
   $("#ver").textContent = INFO.version;
+  $("#ver").title = "點一下檢查並更新程式"; $("#ver").style.cursor = "pointer"; $("#ver").onclick = clickVersion;
   for (const t of INFO.transitions) $("#mTrans").insertAdjacentHTML("beforeend", `<option>${esc(t)}</option>`);
   renderMerge(); splitHint();
   const comp = INFO.ops.find(o => o.key === "compress");

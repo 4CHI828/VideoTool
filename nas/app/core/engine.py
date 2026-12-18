@@ -83,6 +83,69 @@ def logged_in(dom):
     return False
 
 
+def cookie_state(dom):
+    """cookies.txt 裡這個網站的登入憑證狀態：("none"|"ok"|"expired", 最晚到期時間或 0)"""
+    names = next((n for _, _, d, n in SITES if d == dom), ())
+    found, alive, last = False, False, 0
+    try:
+        for line in COOKIES.read_text(encoding="utf-8").splitlines():
+            f = line.split("\t")
+            if len(f) >= 7 and dom in f[0] and f[5] in names and f[6].strip():
+                found = True
+                try:
+                    exp = int(float(f[4]))
+                except ValueError:
+                    exp = 0
+                last = max(last, exp)
+                if exp == 0 or exp > time.time():          # 0＝只在瀏覽器開著時有效（工作階段 cookie）
+                    alive = True
+    except OSError:
+        pass
+    return ("ok" if alive else "expired" if found else "none"), last
+
+
+# 通常要登入才能看的網站（沒登入貼上網址時先提醒）
+LOGIN_USUALLY = {"instagram.com", "facebook.com", "threads.", "x.com", "xiaohongshu.com"}
+
+
+def login_hint(url):
+    """依 cookies.txt 的狀態，說明這個網址的網站需不需要重新登入。回傳 (網站名, 狀態, 提示文字)"""
+    name, dom = site_of(url)
+    if not dom:
+        return name, "", ""
+    nas = os.environ.get("VT_PLATFORM") == "nas"
+    state, exp = cookie_state(dom)
+    if state == "expired":
+        day = time.strftime("%Y-%m-%d", time.localtime(exp)) if exp else ""
+        how = "請重新匯出 cookies.txt，到「⚙ 設定」上傳" if nas else f"請在選單「登入網站」重新登入 {name}"
+        return name, state, f"{name} 的登入已在 {day} 過期，{how}後再試。"
+    if state == "none" and dom in LOGIN_USUALLY:
+        how = "請先到「⚙ 設定」上傳 cookies.txt" if nas else f"請先在選單「登入網站」登入 {name}"
+        return name, state, f"{name} 通常要登入才能下載；還沒有登入的話，{how}。"
+    return name, state, ""
+
+
+SHORT_RE = re.compile(r"https?://(?:xhslink\.com|b23\.tv|bili2233\.cn|vm\.tiktok\.com|vt\.tiktok\.com|"
+                      r"(?:www\.)?tiktok\.com/t/|instagr\.am|t\.co|fb\.me|m\.facebook\.com/share|"
+                      r"(?:www\.)?facebook\.com/share/|lnkd\.in)/", re.I)
+
+
+def expand_short(url):
+    """短網址（小紅書、B 站、TikTok、X 等）還原成完整網址；失敗就用原本的網址"""
+    if not SHORT_RE.match(url):
+        return url
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": sc.UA_MOBILE})
+        with sc._opener().open(req, timeout=20) as r:
+            final = r.geturl()
+        if final and final != url and final.startswith("http") and not re.search(r"/(?:login|signin)\b", final):
+            log(f"短網址已還原：{final[:120]}")
+            return final
+    except Exception as e:
+        log(f"（短網址還原失敗，用原本的網址：{str(e)[:80]}）")
+    return url
+
+
 def phone_text(t):
     """電腦版的說明（cookies.txt、程式資料夾、Firefox…）改成手機版的做法"""
     if os.environ.get("VT_PLATFORM") == "nas":           # NAS 網頁版：cookies.txt 在「設定」上傳
@@ -105,9 +168,20 @@ def phone_text(t):
     return (keep + ("\n" if keep else "") + tip).strip()
 
 
+LOGIN_SHORTS = ("需要登入", "受眾限制（需登入）", "小紅書需要登入或完整網址")
+
+
 def explain(msg):
     short, detail = sc.explain_error(msg)
-    return short, phone_text(detail)
+    detail = phone_text(detail)
+    if short in LOGIN_SHORTS and CUR_URL[0]:
+        name, state, hint = login_hint(CUR_URL[0])
+        if state == "ok":
+            hint = f"{name} 的登入資料還沒到期，但網站可能已經讓它失效。請重新登入 {name}" + (
+                "，再匯出新的 cookies.txt。" if os.environ.get("VT_PLATFORM") == "nas" else "後再試。")
+        if hint and hint not in detail:
+            detail = (detail + "\n" + hint).strip()
+    return short, detail
 
 
 # ─────────── yt-dlp ───────────
@@ -212,6 +286,31 @@ def media_length(path):
         return float(r.stdout.strip())
     except Exception:
         return None
+
+
+TRANSIENT = re.compile(r"http error 429|too many requests|timed out|timeout|connection reset|connection aborted|"
+                       r"remote end closed|temporary failure|eof occurred|incomplete read|http error 50[0234]|"
+                       r"unable to download (?:webpage|json)", re.I)
+RETRY_WAITS = (10, 30)                       # 第 1、2 次重試前等待的秒數（最多共試 3 次）
+
+
+def with_retry(fn, label=""):
+    """網路暫時出問題（逾時、429、5xx）就等一下自動重試；登入、IP 被擋、影片不存在這類不會重試"""
+    for i in range(len(RETRY_WAITS) + 1):
+        try:
+            return fn()
+        except RuntimeError as e:
+            msg = str(e)
+            if i >= len(RETRY_WAITS) or not TRANSIENT.search(msg) or cancelled():
+                raise
+            if re.search(r"ip (?:address )?is blocked|blocked from accessing", msg, re.I):
+                raise
+            wait = RETRY_WAITS[i] * (3 if re.search(r"429|too many", msg, re.I) else 1)
+            log(f"⚠ {label or '下載'}暫時失敗（{explain(msg)[0]}），{wait} 秒後自動重試（第 {i + 2} 次）…")
+            for _ in range(wait):
+                if cancelled():
+                    raise KeyboardInterrupt
+                time.sleep(1)
 
 
 def hm(t):
@@ -590,14 +689,29 @@ def gdl_available():
     return importlib.util.find_spec("gallery_dl") is not None
 
 
-def gdl_download(job):
+GDL_SITES = re.compile(r"instagram\.com|facebook\.com|fb\.watch|x\.com|twitter\.com|bilibili\.com|tiktok\.com", re.I)
+# 沒有影片時的錯誤（圖文貼文）：yt-dlp 或內建流程讀不到影片，gallery-dl 可能抓得到圖片
+NO_VIDEO = re.compile(r"no video|there is no video|no video formats|找不到影片|沒有影片|沒有圖片或影片|"
+                      r"unable to extract|no media", re.I)
+# 個人主頁（不是單一貼文）：用 gallery-dl 下載最近的貼文
+PROFILE_RE = re.compile(r"https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/(?!(?:i|home|search|explore|hashtag|share)\b)"
+                        r"[A-Za-z0-9_]{1,15}/?(?:media|with_replies)?/?(?:[?#].*)?$", re.I)
+GDL_PROFILE_LIMIT = 30
+
+
+def gdl_download(job, limit=None):
     """yt-dlp 不支援的網址（一般網站的圖片、相簿）改用 gallery-dl 下載。
     只處理網站本身允許下載的內容；不會用來繞過網站的 IP 限制或登入限制。"""
     dest = Path(job["out"])
     dest.mkdir(parents=True, exist_ok=True)
     before = {p for p in dest.rglob("*") if p.is_file()}
-    cmd = [sys.executable, "-m", "gallery_dl", "-D", str(dest), "--no-mtime", job["url"]]
-    log("改用 gallery-dl 下載（yt-dlp 不支援這個網址）…")
+    cmd = [sys.executable, "-m", "gallery_dl", "-D", str(dest), "--no-mtime"]
+    if COOKIES.is_file():
+        cmd += ["-C", str(COOKIES)]
+    if limit:
+        cmd += ["--range", f"1-{limit}"]
+    cmd.append(job["url"])
+    log("改用 gallery-dl 下載…" + (f"（最近 {limit} 筆）" if limit else ""))
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     tail = []
     for line in p.stdout:
@@ -625,30 +739,43 @@ def run_job(job):
         import tools
         tools.run(job, sys.modules[__name__])
         return
-    job["url"] = sc.clean_url(job["url"])
+    job["url"] = sc.clean_url(expand_short(job["url"].strip()))
     CUR_URL[0] = job["url"]
+    name, state, hint = login_hint(job["url"])
+    if state == "expired":
+        log("⚠ " + hint)
     if job.get("browser"):
         Path(job["out"]).mkdir(parents=True, exist_ok=True)
         browser_download(job)
         return
     Path(job["out"]).mkdir(parents=True, exist_ok=True)
+    if PROFILE_RE.match(job["url"]) and gdl_available():
+        gdl_download(job, GDL_PROFILE_LIMIT)
+        return
     if sc.social_kind(job["url"]) and sc.social_kind(job["url"]) != "ig_profile":
         try:
-            social_download(job)
+            with_retry(lambda: social_download(job), "讀取貼文")
         except RuntimeError as e:
-            if "DOUYIN_SHARE_FAIL" not in str(e) or cancelled():
+            if cancelled():
                 raise
-            log("⚠ 抖音分享頁讀不到，改用下載引擎再試…")
-            out = douyin_ytdlp(job)
-            if out:
-                emit("file", path=out, kind="video")
+            if "DOUYIN_SHARE_FAIL" in str(e):
+                log("⚠ 抖音分享頁讀不到，改用下載引擎再試…")
+                out = douyin_ytdlp(job)
+                if out:
+                    emit("file", path=out, kind="video")
+            elif gdl_available() and GDL_SITES.search(job["url"]) and NO_VIDEO.search(str(e)):
+                log("⚠ 內建流程讀不到內容，改用 gallery-dl 再試…")
+                gdl_download(job)
+            else:
+                raise
         return
     fmts = ["mp3", "mp4"] if job["fmt"] == "both" else [job["fmt"]]
     for k, f in enumerate(fmts):
         try:
-            out = ytdlp_download(job, f, k, len(fmts))
+            out = with_retry(lambda: ytdlp_download(job, f, k, len(fmts)))
         except RuntimeError as e:
-            if re.search(r"unsupported url|no suitable extractor", str(e), re.I) and gdl_available():
+            if gdl_available() and (re.search(r"unsupported url|no suitable extractor", str(e), re.I) or
+                                    (GDL_SITES.search(job["url"]) and NO_VIDEO.search(str(e)))):
                 gdl_download(job)
                 return
             if f != "mp3" or explain(str(e))[0] != "影片沒有聲音":
@@ -715,7 +842,52 @@ def channel(url, limit=20):
         emit("error", short=short, detail=detail, raw=str(e)[:400])
 
 
+def siteinfo(urls):
+    """貼上網址時先辨識網站與登入狀態，下載前就知道有沒有問題"""
+    out = []
+    for u in urls[:50]:
+        u = sc.clean_url(u)
+        name, state, hint = login_hint(u)
+        note = hint
+        if PROFILE_RE.match(u):
+            note = (note + "\n" if note else "") + f"這是 X 的個人主頁：會用 gallery-dl 下載最近 {GDL_PROFILE_LIMIT} 筆貼文。"
+        out.append({"url": u, "site": name, "login": state, "note": note, "short": bool(SHORT_RE.match(u))})
+    emit("siteinfo", items=out)
+
+
+def selftest(site, url):
+    """用 yt-dlp 只讀取資訊（不下載），看這個網站現在還能不能解析。沒有網址或解析失敗都會回報原因"""
+    t0 = time.time()
+    CUR_URL[0] = url
+    cmd = ytdlp_cmd() + ["-J", "--no-playlist", "--no-warnings", "--skip-download"]
+    if COOKIES.is_file():
+        cmd += ["--cookies", str(COOKIES)]
+    if re.search(r"tiktok\.com", url, re.I):
+        cmd += ["--impersonate", "chrome"]
+    try:
+        r = subprocess.run(cmd + [url], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
+        if r.returncode == 0 and r.stdout.strip():
+            info = json.loads(r.stdout)
+            emit("selftest", site=site, ok=True, title=(info.get("title") or "")[:60], secs=round(time.time() - t0, 1))
+            return
+        raw = (r.stderr.strip().splitlines() or ["讀取失敗"])[-1]
+    except subprocess.TimeoutExpired:
+        raw = "timed out"
+    except Exception as e:
+        raw = str(e)
+    short, detail = explain(raw)
+    if short == "未知錯誤" and gdl_available() and GDL_SITES.search(url):
+        short = "yt-dlp 讀不到（可改用 gallery-dl）"
+    emit("selftest", site=site, ok=False, short=short, detail=detail[:300], raw=raw[:200], secs=round(time.time() - t0, 1))
+
+
 def main():
+    if len(sys.argv) >= 3 and sys.argv[1] == "siteinfo":
+        siteinfo(sys.argv[2:])
+        return
+    if len(sys.argv) >= 4 and sys.argv[1] == "selftest":
+        selftest(sys.argv[2], sys.argv[3])
+        return
     if len(sys.argv) >= 3 and sys.argv[1] == "channel":
         channel(sys.argv[2])
         return

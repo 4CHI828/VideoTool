@@ -329,6 +329,43 @@ def engine_env(cancel):
     return env
 
 
+def engine_events(args, timeout=120):
+    """執行引擎的子指令（siteinfo、selftest…），回傳它輸出的事件清單"""
+    r = subprocess.run([sys.executable, str(CORE / "engine.py")] + args, capture_output=True, env=engine_env(CONF / "tmp" / "none"),
+                       timeout=timeout)
+    evs = []
+    for line in r.stdout.decode("utf-8", "replace").splitlines():
+        try:
+            evs.append(json.loads(line))
+        except ValueError:
+            continue
+    return evs
+
+
+# 各網站「下載引擎自我測試」預設網址：只放長期穩定的官方影片；其他請在畫面上貼自己的公開網址
+SELFTEST_DEFAULT = {"YouTube": "https://www.youtube.com/watch?v=jNQXAC9IVRw", "Bilibili": "", "Instagram": "", "Facebook": "",
+                    "Threads": "", "X": "", "抖音": "", "小紅書": "", "TikTok": ""}
+SELFTEST_FILE = CONF / "selftest.json"
+
+
+def run_selftest(urls):
+    """各網站各測一次（只讀取影片資訊，不下載），同時最多 4 個，結果存起來"""
+    from concurrent.futures import ThreadPoolExecutor
+    todo = [(k, v.strip()) for k, v in urls.items() if v and v.strip().startswith("http")]
+
+    def one(kv):
+        try:
+            ev = next((e for e in engine_events(["selftest", kv[0], kv[1]], timeout=150) if e.get("ev") == "selftest"), None)
+        except subprocess.TimeoutExpired:
+            ev = None
+        return ev or {"site": kv[0], "ok": False, "short": "測試逾時", "detail": "超過 150 秒沒有回應", "secs": 150}
+    with ThreadPoolExecutor(4) as ex:
+        res = list(ex.map(one, todo))
+    data = {"t": time.time(), "urls": urls, "results": res}
+    SELFTEST_FILE.write_text(json.dumps(data, ensure_ascii=False), "utf-8")
+    return data
+
+
 def human_speed(bps):
     try:
         return vt.human_size(float(bps)) + "/s"
@@ -961,6 +998,13 @@ class H(BaseHTTPRequestHandler):
                 return self.ok({"yt": up.google_logged_in("yt"), "drive": up.google_logged_in("drive"),
                                 "google_client": bool(up.google_client()), "bili": up.bili_logged_in(),
                                 "bili_user": (up.bili_user() if up.bili_logged_in() else "")})
+            if path == "/api/selftest":
+                try:
+                    d = json.loads(SELFTEST_FILE.read_text("utf-8"))
+                except (OSError, ValueError):
+                    d = {"t": 0, "urls": {}, "results": []}
+                d["urls"] = {k: (d.get("urls") or {}).get(k) or v for k, v in SELFTEST_DEFAULT.items()}
+                return self.ok(d)
             if path == "/api/upstats":
                 rows = _upload_log_rows()
                 mon = time.strftime("%Y-%m")
@@ -1409,6 +1453,13 @@ class H(BaseHTTPRequestHandler):
                 else:
                     (CONF / "cookies.txt").unlink(missing_ok=True)
                 return self.ok({"settings": self.public_settings()})
+            if path == "/api/siteinfo":
+                us = [u for u in (b.get("urls") or []) if isinstance(u, str)][:50]
+                ev = next((e for e in engine_events(["siteinfo"] + us, timeout=60) if e.get("ev") == "siteinfo"), {})
+                return self.ok({"items": ev.get("items", [])})
+            if path == "/api/selftest":
+                urls = {k: str((b.get("urls") or {}).get(k, "")) for k in SELFTEST_DEFAULT}
+                return self.ok(run_selftest(urls))
             if path == "/api/upstats/delete":          # b 已在上面讀好，不能再讀一次（會是空的）
                 if b.get("all"):
                     n = _log_delete(None)

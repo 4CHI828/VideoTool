@@ -15,7 +15,7 @@
 <body>
 <header>
   <div class="logo">奇</div>
-  <div class="ttl"><b>奇奇828 影片工具</b><span>NAS 網頁版　<a data-go="merge">合併</a>・<a data-go="split">分割</a>・<a data-go="compress">壓縮</a>・<a data-go="subs">字幕</a>・<a data-go="download">下載</a>・<a data-go="tools">更多功能</a></span></div>
+  <div class="ttl"><b>奇奇828 影片工具</b><span>NAS 網頁版</span></div>
   <div class="hdr-right">
     <span id="ver"></span>
     <button class="ghost icon" id="btnReload" title="強制重新整理（等同 Ctrl+F5：清掉快取、重新載入最新版）" onclick="hardReload()">⟳</button>
@@ -99,6 +99,7 @@
   <section id="tab-download" class="tab">
     <div class="panel"><h3>① 下載影片（貼網址馬上下載）</h3>
     <label class="full">影片網址（可以一次貼很多個，一行一個）<textarea id="dUrls" rows="4" placeholder="https://www.youtube.com/watch?v=…"></textarea></label>
+    <div id="dHint" class="hint dhint"></div>
     <div class="grid">
       <label>格式<select id="dFmt"><option value="mp4">MP4 影片</option><option value="mp3">MP3 音樂</option><option value="both">MP3＋MP4</option></select></label>
       <label>畫質<select id="dVq"><option>最高</option><option selected>1080</option><option>720</option><option>480</option></select></label>
@@ -128,6 +129,11 @@
       <span class="hint">錄好的檔名和 bililive-go 一樣：主播資料夾／[時間][主播][標題].ts。錄影資料夾設成 recordings 的話，也會自動合併、上傳 YouTube。</span></div>
     <ul id="liveList" class="filelist"></ul>
     </div>
+    <details class="panel fold" data-fold="d4"><summary><h3>④ 下載引擎自我測試 <small id="stTime">看各網站現在還能不能下載</small></h3></summary><div class="pbody">
+    <div class="hint">每個網站貼一個你自己能公開看的影片網址，按「開始測試」只會讀取影片資訊（不下載）。哪個網站壞了、是登入過期還是網站改版，一次看清楚。網址會記住，下次直接按測試。</div>
+    <div id="stList"></div>
+    <div class="row"><button class="accent" id="stRun">開始測試</button><span class="hint" id="stMsg"></span></div>
+    </div></details>
   </section>
 
   <section id="tab-upload" class="tab">

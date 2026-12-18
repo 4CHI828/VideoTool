@@ -1,1 +1,1 @@
-修正：上傳統計的「刪除」按下去沒有作用的問題
+下載加強（NAS、電腦版、手機版）：短網址自動還原、登入過期提醒、暫時性錯誤自動重試、gallery-dl 備援（Instagram／Facebook／X／Bilibili／TikTok）、X 個人主頁、貼網址即時提示、各網站自我測試、Bilibili 清單；標題列拿掉分頁連結

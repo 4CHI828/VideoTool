@@ -218,3 +218,8 @@ header button{white-space:nowrap}.hdr-right{flex-wrap:nowrap}
 #upStats button.small { padding: 2px 8px; font-size: 12px; }
 #upStats button.danger { color: #c62828; border-color: #c62828; }
 #upStats .btnrow { margin-top: 10px; }
+
+/* 下載：貼網址提示、自我測試 */
+.dhint .warn{color:#b26a00}
+#stList table input{width:100%;min-width:200px}
+#stList .ok{color:#2e7d32}#stList .bad{color:#c62828}

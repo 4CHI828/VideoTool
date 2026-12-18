@@ -153,6 +153,37 @@ fun MainScreen() {
     var showHistory by remember { mutableStateOf(false) }
     var showTheme by remember { mutableStateOf(false) }
     var showLang by remember { mutableStateOf(false) }
+    var showSelfTest by remember { mutableStateOf(false) }
+    var hint by remember { mutableStateOf("") }
+    // 貼上網址時先辨識網站、登入狀態、短網址（停下來 0.7 秒才查）
+    LaunchedEffect(input, ready) {
+        val urls = Urls.extract(input).take(5)
+        if (urls.isEmpty() || !ready) { hint = ""; return@LaunchedEffect }
+        kotlinx.coroutines.delay(700)
+        hint = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val sb = StringBuilder()
+            try {
+                Engine.run(ctx.applicationContext, listOf("siteinfo") + urls) { ev ->
+                    if (ev.optString("ev") == "siteinfo") {
+                        val arr = ev.optJSONArray("items")
+                        if (arr != null) for (i in 0 until arr.length()) {
+                            val o = arr.getJSONObject(i)
+                            val note = o.optString("note")
+                            val short = o.optBoolean("short")
+                            if (note.isNotEmpty() || short) {
+                                if (sb.isNotEmpty()) sb.append('\n')
+                                sb.append(o.optString("site"))
+                                if (short) sb.append("・短網址，下載時會自動還原")
+                                if (note.isNotEmpty()) sb.append("：").append(note.replace('\n', ' '))
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+            sb.toString()
+        }
+    }
     LaunchedEffect(Unit) { Subs.checkDue(ctx.applicationContext) }      // 有沒有訂閱的新影片
     LaunchedEffect(Unit) {                                              // 監看資料夾有沒有要自動上傳的新影片
         val app = ctx.applicationContext
@@ -185,6 +216,7 @@ fun MainScreen() {
                     DropdownMenuItem(text = { Text("登入網站") }, onClick = { menu = false; showLogin = true })
                     DropdownMenuItem(text = { Text("交給 NAS 下載（設定）") }, onClick = { menu = false; showNas = true })
                     DropdownMenuItem(text = { Text("更新下載引擎") }, onClick = { menu = false; Actions.update(ctx) })
+                    DropdownMenuItem(text = { Text("測試各網站") }, onClick = { menu = false; showSelfTest = true })
                     val paused by Jobs.paused.collectAsState()
                     DropdownMenuItem(text = { Text(if (paused) "繼續佇列" else "暫停佇列") }, onClick = {
                         menu = false
@@ -223,6 +255,9 @@ fun MainScreen() {
                     placeholder = { Text("貼上網址，可以一次貼很多個") },
                     minLines = 2, maxLines = 6
                 )
+            }
+            if (hint.isNotEmpty()) item {
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -336,6 +371,7 @@ fun MainScreen() {
 
     if (showImport) CookieImportDialog(ctx) { showImport = false }
     if (showNas) NasDialog(ctx) { showNas = false }
+    if (showSelfTest) SelfTestDialog(ctx) { showSelfTest = false }
     if (showSubs) SubscriptionDialog(ctx) { showSubs = false }
     if (showAuto) AutoUploadDialog(ctx) { showAuto = false }
     if (showHistory) HistoryDialog { showHistory = false }
