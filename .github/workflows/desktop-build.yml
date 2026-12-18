@@ -41,6 +41,7 @@ jobs:
         run: |
           python -m PyInstaller --noconfirm --onefile --windowed `
             --name VideoTool `
+            --icon ../icons/favicon.ico `
             --collect-all tkinterdnd2 `
             --hidden-import tkinter `
             video_tool_gui.py
