@@ -1,10 +1,10 @@
 {
-  "version": "2026-12-17 09:00",
+  "version": "2026-12-18 19:40",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "d323d89f416c632d7c1330e23c9b5a90811b9d4424276f31c50efbc22bf35d12",
-  "size": 16437777,
-  "notes": "電腦版：「安裝／更新下載引擎」會一併安裝 gallery-dl；yt-dlp 不支援的網址（一般網站的圖片、相簿）會改用 gallery-dl 下載。網站的 IP 或登入限制仍然適用"
+  "sha256": "6c6eed2a655151d250c36d6460cfdbc17047ec49af917895103599347928374a",
+  "size": 16397038,
+  "notes": "下載加強：短網址自動還原、cookies.txt 登入過期提醒、暫時性錯誤（429、逾時、5xx）自動重試、gallery-dl 備援（Instagram／Facebook／X／Bilibili／TikTok 讀不到影片時）、X 個人主頁下載最近 30 筆、貼上網址時即時提示、新增「測試各網站」、Bilibili 空間／系列／收藏夾可整個下載"
 }
