@@ -1,10 +1,10 @@
 {
-  "version": "2026-12-18 19:40",
+  "version": "2026-12-19 06:30",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "6c6eed2a655151d250c36d6460cfdbc17047ec49af917895103599347928374a",
-  "size": 16397038,
-  "notes": "下載加強：短網址自動還原、cookies.txt 登入過期提醒、暫時性錯誤（429、逾時、5xx）自動重試、gallery-dl 備援（Instagram／Facebook／X／Bilibili／TikTok 讀不到影片時）、X 個人主頁下載最近 30 筆、貼上網址時即時提示、新增「測試各網站」、Bilibili 空間／系列／收藏夾可整個下載"
+  "sha256": "47961cf5e69749b84aea5e6d5b71a9f003527d6ccb4c5a2e1e3590b5302e8a9c",
+  "size": 16398018,
+  "notes": "下載：網址旁新增「類型」選單，可以下載 Instagram 限時動態、精選、頭像（輸入帳號名稱即可，使用 gallery-dl；限時動態和精選要登入）"
 }

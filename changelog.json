@@ -1,5 +1,11 @@
 [
  {
+  "version": "2026-12-19 06:30",
+  "items": [
+   "下載：網址旁新增「類型」選單，可以下載 Instagram 限時動態、精選、頭像（輸入帳號名稱即可，使用 gallery-dl；限時動態和精選要登入）"
+  ]
+ },
+ {
   "version": "2026-12-18 19:40",
   "items": [
    "下載加強：短網址自動還原、cookies.txt 登入過期提醒、暫時性錯誤（429、逾時、5xx）自動重試、gallery-dl 備援（Instagram／Facebook／X／Bilibili／TikTok 讀不到影片時）、X 個人主頁下載最近 30 筆、貼上網址時即時提示、新增「測試各網站」、Bilibili 空間／系列／收藏夾可整個下載"
