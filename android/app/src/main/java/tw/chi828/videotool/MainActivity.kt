@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -154,9 +155,20 @@ fun MainScreen() {
     var showTheme by remember { mutableStateOf(false) }
     var showLang by remember { mutableStateOf(false) }
     var showSelfTest by remember { mutableStateOf(false) }
+    var dmode by rememberSaveable { mutableStateOf("post") }          // post＝一般貼文；stories／highlights／avatar＝IG 帳號
+    var preview by remember { mutableStateOf<PreviewData?>(null) }
+    var previewing by remember { mutableStateOf(false) }
     var hint by remember { mutableStateOf("") }
     // 貼上網址時先辨識網站、登入狀態、短網址（停下來 0.7 秒才查）
-    LaunchedEffect(input, ready) {
+    LaunchedEffect(input, ready, dmode) {
+        if (dmode != "post") {
+            hint = when (dmode) {
+                "stories" -> "輸入 IG 帳號名稱或個人頁網址，下載目前的限時動態。要先在「登入網站」登入 Instagram。"
+                "highlights" -> "輸入 IG 帳號名稱或個人頁網址，下載所有精選動態。要先在「登入網站」登入 Instagram。"
+                else -> "輸入 IG 帳號名稱或個人頁網址，下載最高解析度的大頭貼。"
+            }
+            return@LaunchedEffect
+        }
         val urls = Urls.extract(input).take(5)
         if (urls.isEmpty() || !ready) { hint = ""; return@LaunchedEffect }
         kotlinx.coroutines.delay(700)
@@ -248,11 +260,18 @@ fun MainScreen() {
                 }
             }
             item {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    for ((k, label) in listOf("post" to "影片・照片・Reels", "stories" to "IG 限時動態", "highlights" to "IG 精選", "avatar" to "IG 頭像")) {
+                        FilterChip(selected = dmode == k, onClick = { dmode = k }, label = { Text(label) })
+                    }
+                }
+            }
+            item {
                 OutlinedTextField(
                     value = input, onValueChange = { input = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("影片網址") },
-                    placeholder = { Text("貼上網址，可以一次貼很多個") },
+                    label = { Text(if (dmode == "post") "影片網址" else "Instagram 帳號") },
+                    placeholder = { Text(if (dmode == "post") "貼上網址，可以一次貼很多個" else "例如 natgeo，可以用空白隔開好幾個") },
                     minLines = 2, maxLines = 6
                 )
             }
@@ -260,10 +279,28 @@ fun MainScreen() {
                 Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     OutlinedButton(onClick = { clipboard.getText()?.text?.let { input = it } }) { Text("貼上") }
-                    Button(onClick = { Actions.submit(ctx, input); input = "" }, enabled = input.isNotBlank()) { Text("下載") }
-                    if (Nas.configured(ctx)) OutlinedButton(onClick = {
+                    Button(onClick = {
+                        if (dmode == "post") Actions.submit(ctx, input) else Actions.submitIg(ctx, input, dmode)
+                        input = ""
+                    }, enabled = input.isNotBlank()) { Text("下載") }
+                    if (dmode == "post") OutlinedButton(enabled = input.isNotBlank() && ready && !previewing, onClick = {
+                        val u = Urls.extract(input).firstOrNull()
+                        if (u == null) Actions.toast(ctx, "沒有找到網址") else {
+                            previewing = true
+                            val app = ctx.applicationContext
+                            thread {
+                                val (d, err) = Preview.load(app, u)
+                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                    previewing = false
+                                    if (d != null) { preview = d; input = "" } else Actions.toast(app, err)
+                                }
+                            }
+                        }
+                    }) { Text(if (previewing) "讀取中…" else "預覽挑選") }
+                    if (Nas.configured(ctx) && dmode == "post") OutlinedButton(onClick = {
                         val urls = Urls.extract(input)
                         if (urls.isEmpty()) Actions.toast(ctx, "沒有找到網址")
                         else { Nas.send(ctx, urls, fmt, vq, aq); input = "" }
@@ -372,6 +409,7 @@ fun MainScreen() {
     if (showImport) CookieImportDialog(ctx) { showImport = false }
     if (showNas) NasDialog(ctx) { showNas = false }
     if (showSelfTest) SelfTestDialog(ctx) { showSelfTest = false }
+    preview?.let { d -> PreviewDialog(ctx, d) { preview = null } }
     if (showSubs) SubscriptionDialog(ctx) { showSubs = false }
     if (showAuto) AutoUploadDialog(ctx) { showAuto = false }
     if (showHistory) HistoryDialog { showHistory = false }

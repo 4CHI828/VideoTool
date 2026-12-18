@@ -408,14 +408,57 @@ function renderForm(formId, op) {
 }
 
 // ───────── 下載 ─────────
-async function startDownload() {
-  const urls = ($("#dUrls").value.match(/https?:\/\/[^\s"'<>，。]+/g) || []);
-  if (!urls.length) return toast("沒有找到網址");
+// 下載類型：一般貼文，或 Instagram 限時動態／精選／頭像（這三種輸入帳號名稱）
+const DMODES = {
+  post: {label: "影片網址（可以一次貼很多個，一行一個）", ph: "https://www.youtube.com/watch?v=…",
+    hint: "貼上影片、照片、Reels 或貼文的網址。一篇有很多張照片時，可以按「🔍 預覽挑選」只下載想要的幾張。"},
+  stories: {label: "Instagram 帳號（一行一個，可以貼帳號名稱或個人頁網址）", ph: "例如：natgeo 或 https://www.instagram.com/natgeo/",
+    hint: "下載這個帳號目前的限時動態（24 小時內）。Instagram 要登入才能看限時動態，請先在「⚙ 設定」上傳 cookies.txt。"},
+  highlights: {label: "Instagram 帳號（一行一個，可以貼帳號名稱或個人頁網址）", ph: "例如：natgeo",
+    hint: "下載這個帳號所有的精選動態。要登入才能看，請先在「⚙ 設定」上傳 cookies.txt。"},
+  avatar: {label: "Instagram 帳號（一行一個，可以貼帳號名稱或個人頁網址）", ph: "例如：natgeo",
+    hint: "下載這個帳號的大頭貼（最高解析度）。"}
+};
+let DMODE = "post";
+function setDMode(m) {
+  DMODE = m in DMODES ? m : "post";
+  document.querySelectorAll("#dMode button").forEach(b => b.classList.toggle("on", b.dataset.mode === DMODE));
+  $("#dUrlsLabel").textContent = DMODES[DMODE].label;
+  $("#dUrls").placeholder = DMODES[DMODE].ph;
+  $("#dModeHint").textContent = DMODES[DMODE].hint;
+  $("#dPrev").style.display = DMODE === "post" ? "" : "none";
+  ["dFmt", "dVq", "dAq"].forEach(k => $("#" + k).closest("label").style.display = DMODE === "post" ? "" : "none");
+}
+document.querySelectorAll("#dMode button").forEach(b => b.onclick = () => setDMode(b.dataset.mode));
+setDMode("post");
+
+// 帳號名稱或個人頁網址 → 對應的 Instagram 網址
+function igModeUrls(text, mode) {
+  const out = [];
+  for (let t of text.split(/[\s,，、]+/)) {
+    t = t.trim();
+    if (!t) continue;
+    const m = t.match(/instagram\.com\/(?:stories\/)?([A-Za-z0-9_.]{1,30})/i);
+    let u = m ? m[1] : t.replace(/^@/, "");
+    if (!/^[A-Za-z0-9_.]{1,30}$/.test(u) || ["p", "reel", "reels", "stories", "explore"].includes(u)) continue;
+    out.push(mode === "stories" ? `https://www.instagram.com/stories/${u}/` : `https://www.instagram.com/${u}/${mode}/`);
+  }
+  return [...new Set(out)];
+}
+
+async function startDownload(pick) {
+  const urls = DMODE === "post" ? ($("#dUrls").value.match(/https?:\/\/[^\s"'<>，。]+/g) || []) : igModeUrls($("#dUrls").value, DMODE);
+  if (!urls.length) return toast(DMODE === "post" ? "沒有找到網址" : "沒有找到帳號名稱");
   const out = $("#dOut").value.trim();
   if (!out) return toast("請選擇要存到哪個 NAS 資料夾");
   localStorage.setItem("dOut", out);
   ["dFmt", "dVq", "dAq"].forEach(k => localStorage.setItem(k, $("#" + k).value));
   const common = {type: "download", fmt: $("#dFmt").value, vq: $("#dVq").value, aq: $("#dAq").value, out};
+  if (pick) {                                  // 預覽挑選後只下載勾選的
+    await api("/api/jobs", {...common, urls: [pick.url], pick: pick.items});
+    $("#dUrls").value = ""; closeModal(); toast(pick.items.length ? `已加入下載（勾選 ${pick.items.length} 個）` : "已加入下載（全部）"); jobsIntoView();
+    return;
+  }
   const singles = [];
   for (const u of urls) {
     const isList = /[?&]list=(?!RD|UL)/.test(u) || /youtube\.com\/playlist\?/.test(u) || /youtube\.com\/(@|channel\/|c\/|user\/)/.test(u) ||
@@ -429,6 +472,37 @@ async function startDownload() {
   }
   if (singles.length) await api("/api/jobs", {...common, urls: singles});
   $("#dUrls").value = ""; toast(`已加入 ${urls.length} 個下載`); jobsIntoView();
+}
+
+// 預覽挑選：先看貼文裡有哪些照片／影片，勾選要的再下載
+async function previewPick() {
+  const urls = $("#dUrls").value.match(/https?:\/\/[^\s"'<>，。]+/g) || [];
+  if (!urls.length) return toast("請先貼一個貼文網址");
+  if (urls.length > 1) toast("一次只能預覽一個網址，先預覽第一個");
+  const btn = $("#dPrev");
+  btn.disabled = true; btn.textContent = "讀取中…";
+  let r = null;
+  try { r = await api("/api/preview", {url: urls[0]}); } catch (e) {}
+  btn.disabled = false; btn.textContent = "🔍 預覽挑選";
+  if (!r) return;
+  if (!r.ok) return toast(r.msg || "這個網址不能預覽", 6000);
+  const cells = r.items.map(it => `<label class="pvi"><input type="checkbox" data-i="${it.i}" checked>` +
+    (it.thumb ? `<img loading="lazy" src="/api/pthumb?k=${r.key}&f=${it.thumb}">` : `<div class="pvph">${it.kind === "video" ? "🎬" : "🖼"}</div>`) +
+    `<span>${it.i + 1}${it.kind === "video" ? "・影片" : "・照片"}</span></label>`).join("");
+  openModal(`預覽挑選：@${r.user}`, `<div class="hint">${esc((r.title || "").slice(0, 120))}</div>
+    <div class="row"><button id="pvAll">全選</button><button id="pvNone">全不選</button><span class="hint" id="pvCnt"></span></div>
+    <div class="pvgrid">${cells}</div>
+    <div class="row"><button class="accent" id="pvGo">下載選取的項目</button></div>`);
+  const boxes = () => [...document.querySelectorAll(".pvgrid input")];
+  const cnt = () => { const n = boxes().filter(b => b.checked).length; $("#pvCnt").textContent = `已選 ${n} / ${boxes().length}`; $("#pvGo").disabled = !n; };
+  document.querySelector(".pvgrid").addEventListener("change", cnt);
+  $("#pvAll").onclick = () => { boxes().forEach(b => b.checked = true); cnt(); };
+  $("#pvNone").onclick = () => { boxes().forEach(b => b.checked = false); cnt(); };
+  $("#pvGo").onclick = () => {
+    const sel = boxes().filter(b => b.checked).map(b => +b.dataset.i);
+    startDownload({url: r.url, items: sel.length === boxes().length ? [] : sel});
+  };
+  cnt();
 }
 
 // 貼上網址時先辨識網站、登入狀態（停下來 0.6 秒才查）

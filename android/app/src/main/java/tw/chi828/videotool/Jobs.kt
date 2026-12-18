@@ -44,10 +44,10 @@ object Jobs {
     val paused = MutableStateFlow(false)
     private val nextId = AtomicInteger(1)
 
-    fun add(url: String, fmt: String, vq: String, aq: String, title: String? = null): Job? {
+    fun add(url: String, fmt: String, vq: String, aq: String, title: String? = null, opts: String = "{}"): Job? {
         val cur = list.value
         if (cur.any { it.url == url && it.fmt == fmt && (it.state == JobState.WAIT || it.state == JobState.RUN) }) return null
-        val j = Job(nextId.getAndIncrement(), url, fmt, vq, aq, title = title ?: url)
+        val j = Job(nextId.getAndIncrement(), url, fmt, vq, aq, title = title ?: url, opts = opts)
         list.update { it + j }
         return j
     }

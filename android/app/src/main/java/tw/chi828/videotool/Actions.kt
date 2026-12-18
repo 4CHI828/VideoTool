@@ -23,11 +23,29 @@ object Actions {
 
     fun prefs(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    fun addJob(ctx: Context, url: String, title: String? = null): Boolean {
+    fun addJob(ctx: Context, url: String, title: String? = null, pick: List<Int>? = null): Boolean {
         val sp = prefs(ctx)
+        val opts = if (pick.isNullOrEmpty()) "{}" else org.json.JSONObject().put("pick", org.json.JSONArray(pick)).toString()
         val j = Jobs.add(url, sp.getString("fmt", "mp4") ?: "mp4", sp.getString("vq", "1080") ?: "1080",
-            sp.getString("aq", "192") ?: "192", title)
+            sp.getString("aq", "192") ?: "192", title, opts)
         return j != null
+    }
+
+    /** IG 限時動態／精選／頭像：輸入帳號名稱，用 gallery-dl 下載 */
+    fun submitIg(ctx: Context, text: String, mode: String) {
+        val urls = Urls.igMode(text, mode)
+        if (urls.isEmpty()) {
+            toast(ctx, "沒有找到 Instagram 帳號名稱")
+            return
+        }
+        if (!GalleryDl.installed(ctx)) {
+            toast(ctx, "這個功能需要 gallery-dl：請先在選單按「更新下載引擎」")
+            return
+        }
+        var n = 0
+        for (u in urls) if (addJob(ctx, u)) n++
+        if (n > 0) DownloadService.kick(ctx)
+        toast(ctx, "已加入 $n 個下載")
     }
 
     /** 文字裡的網址全部加入下載；播放清單、頻道先問 */

@@ -218,6 +218,9 @@ def _media_of(post):
                 dash = _dash_best(m["video_dash_manifest"])
                 if dash and dash["audio"] and (dash["w"] or 0) * (dash["h"] or 0) > (d["w"] or 0) * (d["h"] or 0):
                     d.update(url=dash["video"], audio=dash["audio"], w=dash["w"], h=dash["h"])
+            cover = _best_image(m)                    # 影片封面（預覽挑選時顯示縮圖用）
+            if cover:
+                d["thumb"] = cover["url"]
             out.append(d)
         else:
             img = _best_image(m)

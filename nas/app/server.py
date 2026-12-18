@@ -769,6 +769,8 @@ def add_jobs(body):
         for u in body.get("urls") or []:
             sp = {"url": u, "fmt": body.get("fmt", "mp4"), "vq": body.get("vq", "1080"), "aq": body.get("aq", "192"),
                   "out": out}
+            if body.get("pick"):                     # 預覽時勾選的項目（只對單一網址）
+                sp["pick"] = [int(i) for i in body["pick"]][:500]
             kind = "expand" if body.get("playlist") else "download"
             made.append(new_job(kind, u, sp)["id"])
         return made
@@ -954,6 +956,11 @@ class H(BaseHTTPRequestHandler):
                 return self.static("index.html")
             if path.startswith("/static/"):
                 return self.static(path[8:])
+            if path == "/api/pthumb":                   # 預覽挑選的縮圖（只能讀預覽資料夾裡的 png）
+                k, f = q.get("k", ""), q.get("f", "")
+                if not re.fullmatch(r"[0-9a-f]{12}", k) or not re.fullmatch(r"\d{1,3}\.png", f):
+                    return self.fail("參數不對", 400)
+                return self.send_file(CONF / "preview" / k / f)
             if path == "/api/auth":
                 return self.ok({"need": bool(settings().get("pw_hash")), "authed": self.authed()})
             if not self.authed():
@@ -1453,6 +1460,18 @@ class H(BaseHTTPRequestHandler):
                 else:
                     (CONF / "cookies.txt").unlink(missing_ok=True)
                 return self.ok({"settings": self.public_settings()})
+            if path == "/api/preview":
+                u = str(b.get("url") or "").strip()
+                if not u.startswith("http"):
+                    raise ValueError("請貼一個網址")
+                ev = next((e for e in engine_events(["preview", u], timeout=150) if e.get("ev") == "preview"), None)
+                if not ev:
+                    raise ValueError("預覽失敗，請直接按下載")
+                if not ev.get("ok"):
+                    return self.fail(ev.get("msg") or "這個網址不能預覽")
+                ev.pop("dir", None)
+                ev.pop("ok", None)
+                return self.ok(ev)
             if path == "/api/siteinfo":
                 us = [u for u in (b.get("urls") or []) if isinstance(u, str)][:50]
                 ev = next((e for e in engine_events(["siteinfo"] + us, timeout=60) if e.get("ev") == "siteinfo"), {})

@@ -18,6 +18,21 @@ object Urls {
         return "https://www.instagram.com/$kind/${m.groupValues[2]}/"
     }
 
+    /** 帳號名稱、@帳號或個人頁網址 → IG 限時動態（stories）／精選（highlights）／頭像（avatar）的網址 */
+    fun igMode(text: String, mode: String): List<String> {
+        val out = LinkedHashSet<String>()
+        val bad = setOf("p", "reel", "reels", "stories", "explore")
+        for (raw in text.split(Regex("[\\s,，、]+"))) {
+            val t = raw.trim()
+            if (t.isEmpty()) continue
+            val m = Regex("instagram\\.com/(?:stories/)?([A-Za-z0-9_.]{1,30})", RegexOption.IGNORE_CASE).find(t)
+            val u = m?.groupValues?.get(1) ?: t.removePrefix("@")
+            if (!Regex("[A-Za-z0-9_.]{1,30}").matches(u) || u.lowercase() in bad) continue
+            out.add(if (mode == "stories") "https://www.instagram.com/stories/$u/" else "https://www.instagram.com/$u/$mode/")
+        }
+        return out.toList()
+    }
+
     fun extract(text: String): List<String> =
         URL_RE.findAll(text).map { clean(it.value.trimEnd('.', ',', ')', '!', '?')) }.distinct().toList()
 

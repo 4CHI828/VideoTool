@@ -248,6 +248,10 @@ class DownloadService : Service() {
         cancel.delete()
         val spec = JSONObject()
             .put("url", job.url).put("fmt", job.fmt).put("vq", job.vq).put("aq", job.aq)
+        if (job.tool.isEmpty()) try {                  // 預覽挑選時勾選的項目
+            JSONObject(job.opts).optJSONArray("pick")?.let { spec.put("pick", it) }
+        } catch (_: Exception) {
+        }
         if (job.tool.isNotEmpty()) {
             // 引擎只能讀一般檔案：先把選到的檔案複製到暫存區（做完會一起刪掉）
             Jobs.update(id) { it.copy(status = "讀取檔案…") }

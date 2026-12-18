@@ -445,6 +445,13 @@ def social_download(job):
     status("解析中…")
     url = job["url"]
     user, code, title, media = sc.social_extract(url, log)
+    pick = job.get("pick")
+    if pick:                                   # 預覽時只勾選了其中幾個
+        keep = {int(i) for i in pick}
+        media = [m for i, m in enumerate(media) if i in keep]
+        if not media:
+            raise RuntimeError("勾選的照片或影片已經不在這篇貼文裡了，請重新預覽。")
+        log(f"只下載勾選的 {len(media)} 個")
     download_media(job, user, code, title, media, sc.social_kind(url))
 
 
@@ -689,6 +696,19 @@ def gdl_available():
     return importlib.util.find_spec("gallery_dl") is not None
 
 
+# Instagram 限時動態（整個帳號）、精選、頭像：交給 gallery-dl（需要登入的會用 cookies.txt）
+IG_GDL_RE = re.compile(r"https?://(?:www\.)?instagram\.com/(?:stories/(?!highlights/)[A-Za-z0-9_.]+/?(?:\?.*)?$|"
+                       r"[A-Za-z0-9_.]+/(?:avatar|highlights)/?(?:\?.*)?$)", re.I)
+IG_GDL_NAME = {"avatar": "頭像", "highlights": "精選", "stories": "限時動態"}
+
+
+def ig_gdl_kind(url):
+    m = IG_GDL_RE.match(url)
+    if not m:
+        return ""
+    return "stories" if "/stories/" in url.lower() else ("avatar" if "/avatar" in url.lower() else "highlights")
+
+
 GDL_SITES = re.compile(r"instagram\.com|facebook\.com|fb\.watch|x\.com|twitter\.com|bilibili\.com|tiktok\.com", re.I)
 # 沒有影片時的錯誤（圖文貼文）：yt-dlp 或內建流程讀不到影片，gallery-dl 可能抓得到圖片
 NO_VIDEO = re.compile(r"no video|there is no video|no video formats|找不到影片|沒有影片|沒有圖片或影片|"
@@ -749,6 +769,13 @@ def run_job(job):
         browser_download(job)
         return
     Path(job["out"]).mkdir(parents=True, exist_ok=True)
+    k = ig_gdl_kind(job["url"])
+    if k:
+        if not gdl_available():
+            raise RuntimeError(f"下載 Instagram {IG_GDL_NAME[k]}需要 gallery-dl，請先更新下載引擎（NAS 請更新程式）。")
+        emit("title", v=f"Instagram {IG_GDL_NAME[k]}：" + job["url"].rstrip("/").split("/")[-1 if k == "stories" else -2])
+        gdl_download(job)
+        return
     if PROFILE_RE.match(job["url"]) and gdl_available():
         gdl_download(job, GDL_PROFILE_LIMIT)
         return
@@ -849,10 +876,71 @@ def siteinfo(urls):
         u = sc.clean_url(u)
         name, state, hint = login_hint(u)
         note = hint
+        k = ig_gdl_kind(u)
+        if k:
+            note = (note + "\n" if note else "") + f"Instagram {IG_GDL_NAME[k]}：會用 gallery-dl 下載" + (
+                "（要登入才能看）" if k != "avatar" else "")
         if PROFILE_RE.match(u):
             note = (note + "\n" if note else "") + f"這是 X 的個人主頁：會用 gallery-dl 下載最近 {GDL_PROFILE_LIMIT} 筆貼文。"
         out.append({"url": u, "site": name, "login": state, "note": note, "short": bool(SHORT_RE.match(u))})
     emit("siteinfo", items=out)
+
+
+PREVIEW_DIR = Path(os.environ.get("VT_PREVIEW") or (HOME / "preview"))
+NO_PREVIEW = "這個網址不能預覽（只有 Instagram、Threads、Facebook、X、抖音、小紅書、TikTok 圖文這類貼文可以），直接按下載就好。"
+
+
+def preview(url):
+    """先列出貼文裡的照片／影片和縮圖（不下載本體），讓使用者勾選要哪幾個"""
+    import hashlib
+    from concurrent.futures import ThreadPoolExecutor
+    url = sc.clean_url(expand_short(url.strip()))
+    CUR_URL[0] = url
+    kind = sc.social_kind(url)
+    if not kind or kind == "ig_profile" or ig_gdl_kind(url):
+        emit("preview", ok=False, url=url, msg=NO_PREVIEW)
+        return
+    try:
+        user, code, title, media = sc.social_extract(url, log)
+    except Exception as e:
+        short, detail = explain(str(e))
+        emit("preview", ok=False, url=url, msg=f"{short}：{detail}")
+        return
+    # 一小時前的預覽縮圖清掉
+    PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
+    for d in PREVIEW_DIR.iterdir():
+        try:
+            if time.time() - d.stat().st_mtime > 3600:
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            pass
+    key = hashlib.md5(url.encode()).hexdigest()[:12]
+    dest = PREVIEW_DIR / key
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir(parents=True)
+    ref = REFS.get(kind, "https://www.instagram.com/")
+
+    def thumb(i_m):
+        i, m = i_m
+        src = m["url"] if m["kind"] == "photo" else m.get("thumb")
+        if not src:
+            return ""
+        raw, png = dest / f"{i}.raw", dest / f"{i}.png"
+        try:
+            sc.fetch_file(src, raw, ref, None, lambda: False, parts=1)
+            r = subprocess.run([FFMPEG, "-v", "error", "-y", "-i", str(raw), "-frames:v", "1",
+                                "-vf", "scale=240:240:force_original_aspect_ratio=decrease", str(png)],
+                               capture_output=True, timeout=60)
+            return png.name if r.returncode == 0 and png.is_file() else ""
+        except Exception:
+            return ""
+        finally:
+            raw.unlink(missing_ok=True)
+    with ThreadPoolExecutor(4) as ex:
+        thumbs = list(ex.map(thumb, list(enumerate(media))[:60]))
+    items = [{"i": i, "kind": m["kind"], "thumb": thumbs[i] if i < len(thumbs) else "", "w": m.get("w"), "h": m.get("h")}
+             for i, m in enumerate(media)]
+    emit("preview", ok=True, url=url, user=user, code=code, title=title or "", site=kind, key=key, dir=str(dest), items=items)
 
 
 def selftest(site, url):
@@ -882,6 +970,9 @@ def selftest(site, url):
 
 
 def main():
+    if len(sys.argv) >= 3 and sys.argv[1] == "preview":
+        preview(sys.argv[2])
+        return
     if len(sys.argv) >= 3 and sys.argv[1] == "siteinfo":
         siteinfo(sys.argv[2:])
         return

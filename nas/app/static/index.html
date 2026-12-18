@@ -98,7 +98,11 @@
 
   <section id="tab-download" class="tab">
     <div class="panel"><h3>① 下載影片（貼網址馬上下載）</h3>
-    <label class="full">影片網址（可以一次貼很多個，一行一個）<textarea id="dUrls" rows="4" placeholder="https://www.youtube.com/watch?v=…"></textarea></label>
+    <div class="dmode" id="dMode">
+      <button data-mode="post" class="on">影片・照片・Reels</button><button data-mode="stories">IG 限時動態</button><button data-mode="highlights">IG 精選</button><button data-mode="avatar">IG 頭像</button>
+    </div>
+    <div class="hint" id="dModeHint"></div>
+    <label class="full"><span id="dUrlsLabel">影片網址（可以一次貼很多個，一行一個）</span><textarea id="dUrls" rows="4" placeholder="https://www.youtube.com/watch?v=…"></textarea></label>
     <div id="dHint" class="hint dhint"></div>
     <div class="grid">
       <label>格式<select id="dFmt"><option value="mp4">MP4 影片</option><option value="mp3">MP3 音樂</option><option value="both">MP3＋MP4</option></select></label>
@@ -106,7 +110,7 @@
       <label>音質<select id="dAq"><option>320</option><option selected>192</option><option>128</option></select></label>
       <label>存到<span class="pathpick"><input id="dOut" placeholder="選擇 NAS 資料夾"><button onclick="pickFolder('dOut')">…</button></span></label>
     </div>
-    <div class="row"><button class="accent big" onclick="startDownload()">↓ 加入下載</button>
+    <div class="row"><button class="accent big" onclick="startDownload()">↓ 加入下載</button><button id="dPrev" onclick="previewPick()">🔍 預覽挑選</button>
       <span class="hint">支援 YouTube、Bilibili、Instagram、Facebook、Threads、X、抖音、小紅書、TikTok 等。需要登入的內容請先在「⚙ 設定」上傳 cookies.txt。</span></div>
     </div>
     <div class="panel"><h3>② 訂閱（定時檢查，有新影片就自動下載）</h3>
