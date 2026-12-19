@@ -1,10 +1,10 @@
 {
-  "version": "2026-12-19 06:30",
+  "version": "2026-12-19 21:50",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "47961cf5e69749b84aea5e6d5b71a9f003527d6ccb4c5a2e1e3590b5302e8a9c",
-  "size": 16398018,
-  "notes": "下載：網址旁新增「類型」選單，可以下載 Instagram 限時動態、精選、頭像（輸入帳號名稱即可，使用 gallery-dl；限時動態和精選要登入）"
+  "sha256": "781263fdda60fbb3cd80ce86a9f9fd237f954010b4304ac4f8909f2971e99edf",
+  "size": 16398732,
+  "notes": "下載加速：分段的影片（HLS／DASH，例如 X、部分 Facebook）同時下載 4 段"
 }
