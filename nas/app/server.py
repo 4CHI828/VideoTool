@@ -2,6 +2,7 @@
 奇奇828 影片工具 NAS 網頁版：網頁伺服器＋工作排隊
 （處理功能直接用電腦版的 video_tool.py／video_ops.py，下載用手機版的 engine.py）
 """
+import gzip
 import hashlib
 import json
 import mimetypes
@@ -71,6 +72,9 @@ def save_settings(**kw):
         tmp = SETTINGS.with_suffix(".tmp")
         tmp.write_text(json.dumps(s, ensure_ascii=False, indent=1), "utf-8")
         os.replace(tmp, SETTINGS)
+
+
+_STATIC_CACHE = {}          # 網頁檔（原始, 壓縮後），檔案沒變就不用每次重新壓縮
 
 
 def pw_hash(pw, salt):
@@ -900,15 +904,20 @@ class H(BaseHTTPRequestHandler):
         pass
 
     # ── 回應 ──
-    def send(self, code, body=b"", ctype="application/json; charset=utf-8", headers=None):
+    def send(self, code, body=b"", ctype="application/json; charset=utf-8", headers=None, cache="no-store", gz=None):
         if isinstance(body, (dict, list)):
             body = json.dumps(body, ensure_ascii=False).encode()
         elif isinstance(body, str):
             body = body.encode()
+        # 文字類回應壓縮後再傳（網頁、程式、JSON 大約只剩 1/4，外網用手機開比較快）
+        if ("gzip" in (self.headers.get("Accept-Encoding") or "") and len(body) > 1400
+                and (ctype.startswith(("text/", "application/json", "application/javascript", "image/svg")))):
+            body = gz if gz is not None else gzip.compress(body, 6)
+            headers = dict(headers or {}, **{"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -1531,7 +1540,22 @@ class H(BaseHTTPRequestHandler):
         ctype = mimetypes.guess_type(str(p))[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype.endswith("javascript"):
             ctype += "; charset=utf-8"
-        return self.send(200, p.read_bytes(), ctype)
+        st = p.stat()
+        etag = f'"{int(st.st_mtime)}-{st.st_size}"'
+        # 瀏覽器有同一版就回 304（不用重傳）；程式更新後檔案變了會自動拿新版
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            return
+        key = (str(p), etag)
+        if key not in _STATIC_CACHE:
+            raw = p.read_bytes()
+            _STATIC_CACHE.clear() if len(_STATIC_CACHE) > 40 else None
+            _STATIC_CACHE[key] = (raw, gzip.compress(raw, 9))
+        raw, gz = _STATIC_CACHE[key]
+        return self.send(200, raw, ctype, {"ETag": etag}, cache="no-cache", gz=gz)
 
     def list_dir(self, q):
         p = safe(q.get("path"))

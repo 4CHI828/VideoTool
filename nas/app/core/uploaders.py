@@ -310,7 +310,7 @@ def _received(headers):
     return int(r.rsplit("-", 1)[1]) + 1 if r else 0
 
 
-def resumable_upload(init_url, meta, path, ctype, progress=None, cancel=lambda: False, block=256 << 10):
+def resumable_upload(init_url, meta, path, ctype, progress=None, cancel=lambda: False, block=4 << 20):   # 每次讀 4MB（較省 CPU）
     """Google 的續傳上傳：整個檔案用一條連線連續傳（分段傳每段都要重新連線、等回應，比較慢）；
     網路斷掉會問 Google 收到哪裡，從那裡繼續"""
     size = os.path.getsize(path)

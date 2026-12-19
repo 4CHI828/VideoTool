@@ -201,6 +201,7 @@ def ytdlp_once(job, fmt, k, n, info_json=None, audio_m4a=False, no_imp=False):
         "--print", "before_dl:@@TITLE %(title)s", "--print", "before_dl:@@DUR %(duration)s",
         "--print", "after_move:@@FILE %(filepath)s",
         "--ffmpeg-location", FFMPEG, "--trim-filenames", "120",
+        "--concurrent-fragments", "4",   # 分段的影片（HLS／DASH）同時下載 4 段
         "-o", str(dest / "%(title)s.%(ext)s")]
     if fmt == "mp3":
         cmd += ["-x", "--audio-format", "mp3", "--audio-quality", f"{job.get('aq', '192')}K"]
