@@ -7,6 +7,7 @@ local.properties
 # 建置時才下載的語音辨識引擎
 app/src/main/jniLibs/
 app/src/main/assets/py/silero_vad.onnx
+app/src/main/assets/gdl/
 # 簽章金鑰不可以放進儲存庫
 keystore/
 *.jks

@@ -39,7 +39,7 @@ object Actions {
             return
         }
         if (!GalleryDl.installed(ctx)) {
-            toast(ctx, "這個功能需要 gallery-dl：請先在選單按「更新下載引擎」")
+            toast(ctx, "gallery-dl 還沒準備好，請關掉 App 再重新開啟")
             return
         }
         var n = 0

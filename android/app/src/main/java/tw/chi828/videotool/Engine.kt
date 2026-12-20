@@ -21,6 +21,7 @@ object Engine {
                 YoutubeDL.getInstance().init(app)
                 FFmpeg.getInstance().init(app)
                 copyPy(app)
+                GalleryDl.ensure(app)
                 File(app.filesDir, "home").mkdirs()
                 ready.value = true
                 message.value = ""
@@ -59,8 +60,8 @@ object Engine {
             ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
                 .putLong("ytUpdate", System.currentTimeMillis()).apply()
             val v = YoutubeDL.getInstance().versionName(ctx) ?: ""
-            val g = try { "；gallery-dl " + GalleryDl.install(ctx) } catch (e: Exception) { "；gallery-dl 安裝失敗：${e.message}" }
-            (if (st == YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE) "下載引擎已經是最新版 $v" else "下載引擎已更新到 $v") + g
+            (if (st == YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE) "下載引擎已經是最新版 $v" else "下載引擎已更新到 $v") +
+                "；gallery-dl " + GalleryDl.version(ctx) + "（跟著 App 更新）"
         } catch (e: Throwable) {
             "更新失敗：${e.message ?: e}"
         }

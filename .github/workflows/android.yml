@@ -81,6 +81,20 @@ jobs:
             done
           done
           exit $missing
+      - name: Bundle gallery-dl
+        run: |
+          set -euo pipefail
+          # gallery-dl 和它需要的套件都是純 Python；打包進 APK，App 不必在執行時從網路下載程式碼
+          w="$RUNNER_TEMP/gdl-wheels"; lib="$RUNNER_TEMP/gdl-lib"
+          python3 -m pip download -q --only-binary=:all: --platform any --python-version 3.11 -d "$w" gallery-dl
+          ls "$w"
+          mkdir -p "$lib" app/src/main/assets/gdl
+          for f in "$w"/*.whl; do python3 -m zipfile -e "$f" "$lib"; done
+          rm -rf "$lib"/*.dist-info/RECORD
+          test -d "$lib/gallery_dl" && test -d "$lib/requests"
+          python3 -c "import sys; sys.path.insert(0, '$lib'); import gallery_dl.version as v; print('gallery-dl', v.__version__)"
+          (cd "$lib" && python3 -m zipfile -c "$GITHUB_WORKSPACE/android/app/src/main/assets/gdl/gallery-dl.zip" .)
+          ls -la app/src/main/assets/gdl/
       - name: Build APK
         env:
           VT_KEYSTORE: ${{ runner.temp }}/release.p12
