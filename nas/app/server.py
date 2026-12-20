@@ -126,10 +126,15 @@ def notify_cfg():
     return settings().get("notify") or {}
 
 
+# 各種通知預設開或關（使用者沒設定過時）：下載成功很頻繁，預設不通知
+NOTIFY_DEFAULT = {"ok": True, "fail": True, "skip": False, "dl_ok": False, "dl_fail": True, "sub": True, "live": True}
+
+
 def notify(text, kind="ok"):
-    """自動上傳成功／失敗等事件：傳到 Telegram 或 Webhook（Discord、ntfy 等）。kind：ok／fail／skip／warn"""
+    """事件通知：傳到 Telegram 或 Webhook（Discord、ntfy 等）。
+    kind：ok／fail／skip（自動上傳）、dl_ok／dl_fail（下載）、sub（訂閱新影片）、live（直播錄影）、warn（一律通知）"""
     c = notify_cfg()
-    if kind in ("ok", "fail", "skip") and c.get("on_" + kind, kind != "skip") is False:
+    if kind in NOTIFY_DEFAULT and not c.get("on_" + kind, NOTIFY_DEFAULT[kind]):
         return
     if not ((c.get("tg_token") and c.get("tg_chat")) or c.get("webhook")):
         return
@@ -595,6 +600,17 @@ def run_job(j):
         add_log(j, j["status"])
     elif j["kind"] == "upload" and (j["spec"].get("playlist_auto") or j["spec"].get("watch_root")):
         auto_hist_add(j)
+    if j["kind"] == "download" and j["state"] == "done":
+        try:
+            dlhist_add(j)
+        except Exception as e:
+            log("下載紀錄寫入失敗：", e)
+        notify(f"✔ 下載完成：{j['title']}\n{j['status']}", "dl_ok")
+    elif j["kind"] == "download" and j["state"] == "fail":
+        notify(f"✘ 下載失敗：{j['title']}\n{j.get('short', '')}：{(j.get('detail') or '')[:300]}", "dl_fail")
+    elif j["kind"] == "record" and j["state"] in ("done", "fail"):
+        notify((f"■ 直播錄影結束：{j['title']}\n{j['status']}" if j["state"] == "done"
+                else f"✘ 直播錄影失敗：{j['title']}\n{j.get('short', '')}"), "live")
     j["speed"] = j["eta"] = ""
     cancel.unlink(missing_ok=True)
     touch(j, True)
@@ -770,7 +786,13 @@ def add_jobs(body):
     if t == "download":
         out = str(safe(body.get("out") or str(DATA)))
         made = []
-        for u in body.get("urls") or []:
+        urls = body.get("urls") or []
+        if not body.get("force") and not body.get("playlist") and not body.get("pick"):
+            dups = dlhist_find(urls)
+            if dups:                                   # 下載過的先不加，讓使用者確認要不要再下載一次
+                body["_dups"] = dups
+                urls = [u for u in urls if u not in dups]
+        for u in urls:
             sp = {"url": u, "fmt": body.get("fmt", "mp4"), "vq": body.get("vq", "1080"), "aq": body.get("aq", "192"),
                   "out": out}
             if body.get("pick"):                     # 預覽時勾選的項目（只對單一網址）
@@ -996,6 +1018,16 @@ class H(BaseHTTPRequestHandler):
                     return self.fail("無法讀取這個字幕檔的編碼", 400)
                 cues = we.parse_srt_simple(text)
                 return self.ok({"cues": [{"a": a, "b": b, "t": t} for a, b, t in cues]})
+            if path == "/api/dlhist":
+                kw = (q.get("q") or "").strip().lower()
+                rows = []
+                for e in dlhist_load():
+                    if kw and kw not in (e.get("title", "") + " " + e.get("url", "") + " " + " ".join(e.get("files", []))).lower():
+                        continue
+                    rows.append(dict(e, exists=[os.path.exists(f) for f in e.get("files", [])[:20]]))
+                    if len(rows) >= 300:
+                        break
+                return self.ok({"rows": rows, "total": len(dlhist_load())})
             if path == "/api/file":
                 return self.send_file(safe(q.get("path")), q.get("dl") == "1")
             if path == "/api/models":
@@ -1072,6 +1104,8 @@ class H(BaseHTTPRequestHandler):
                 return self.ok(dict(disk_info(), low=disk_low()))
             if path == "/api/notify":
                 c = dict(notify_cfg())
+                for k, d in NOTIFY_DEFAULT.items():
+                    c.setdefault("on_" + k, d)
                 if c.get("tg_token"):
                     c["tg_token"] = "●●●●" + c["tg_token"][-4:]
                 return self.ok({"cfg": c})
@@ -1202,8 +1236,7 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/notify":
                 old = notify_cfg()
                 c = {"webhook": (b.get("webhook") or "").strip(), "tg_chat": (b.get("tg_chat") or "").strip(),
-                     "on_ok": bool(b.get("on_ok", True)), "on_fail": bool(b.get("on_fail", True)),
-                     "on_skip": bool(b.get("on_skip", False))}
+                     **{"on_" + k: bool(b.get("on_" + k, d)) for k, d in NOTIFY_DEFAULT.items()}}
                 tok = (b.get("tg_token") or "").strip()
                 c["tg_token"] = old.get("tg_token", "") if tok.startswith("●") else tok
                 save_settings(notify=c)
@@ -1315,7 +1348,15 @@ class H(BaseHTTPRequestHandler):
                     subs_save([x for x in lst if x["id"] != sid])
                 return self.ok({})
             if path == "/api/jobs":
-                return self.ok({"ids": add_jobs(b)})
+                ids = add_jobs(b)
+                return self.ok({"ids": ids, "dups": b.get("_dups") or {}})
+            if path == "/api/dlhist/delete":
+                with _dlh_lock:
+                    h = dlhist_load()
+                    n = len(h)
+                    h = [] if b.get("all") else [e for e in h if e.get("id") != b.get("id")]
+                    _jsave(DL_HIST, h)
+                return self.ok({"deleted": n - len(h)})
             if path.startswith("/api/jobs/"):
                 parts = path.split("/")
                 j = JOBS.get(int(parts[3]))
@@ -1755,6 +1796,10 @@ def sub_check(s):
             new_job("download", it.get("title") or it["url"], dict(sp, url=it["url"]))
         seen.update(it["url"] for it in items)
         msg = (f"已加入 {len(pick)} 部新影片" if pick else "沒有新影片") + f"（清單共 {len(items)} 部）"
+        if pick:
+            names = "\n".join("・" + (it.get("title") or it["url"])[:80] for it in pick[:10])
+            notify(f"🆕 訂閱「{s.get('name') or s.get('url', '')}」有 {len(pick)} 部新影片，已開始下載：\n{names}"
+                   + ("\n…" if len(pick) > 10 else ""), "sub")
         subs_update(s["id"], last_check=time.time(), init=True, seen=list(seen)[-3000:], last_msg="✔ " + msg)
     except Exception as e:
         subs_update(s["id"], last_check=time.time(), last_msg="✘ " + str(e)[:120])
@@ -1870,6 +1915,7 @@ def live_check(c):
             live_update(c["id"], last_check=time.time(), last_msg="● 開播了，開始錄影",
                         last_live=time.time())
             log("直播錄影開始：", c["url"])
+            notify(f"● {host} 開播了，開始錄影\n{info.get('title', '')}\n{c['url']}".rstrip(), "live")
         else:
             live_update(c["id"], last_check=time.time(), last_msg=info.get("msg", ""))
     except Exception as e:
@@ -2051,6 +2097,69 @@ def _jsave(p, data):
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False), "utf-8")
     os.replace(tmp, p)
+
+
+# ─────────── 下載紀錄（避免重複下載、可以搜尋以前下載的檔案） ───────────
+DL_HIST = CONF / "download_history.json"
+_dlh_lock = threading.Lock()
+_TRACK = re.compile(r"^(utm_|si$|igsh|igshid$|feature$|fbclid$|is_from_webapp$|sender_device$|share_|xsec_|spm|from$|vd_source$|t$)", re.I)
+
+
+def dl_key(url):
+    """同一部影片的不同網址（追蹤參數、手機版網址、youtu.be）視為同一個"""
+    u = (url or "").strip()
+    m = re.search(r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/)|youtu\.be/)([\w-]{11})", u)
+    if m:
+        return "yt:" + m.group(1)
+    m = re.search(r"bilibili\.com/video/(BV\w{10})", u)
+    if m:
+        p = re.search(r"[?&]p=(\d+)", u)
+        return "bili:" + m.group(1) + (":" + p.group(1) if p and p.group(1) != "1" else "")
+    try:
+        sp = urllib.parse.urlsplit(u)
+    except ValueError:
+        return u
+    host = sp.netloc.lower().removeprefix("www.").removeprefix("m.").removeprefix("mobile.")
+    q = [(k, v) for k, v in urllib.parse.parse_qsl(sp.query) if not _TRACK.match(k)]
+    if host in ("x.com", "twitter.com", "threads.net", "threads.com", "instagram.com", "tiktok.com", "douyin.com"):
+        q = []                                         # 這些網站的貼文網址，問號後面都是分享用的參數
+    return host + sp.path.rstrip("/") + ("?" + urllib.parse.urlencode(sorted(q)) if q else "")
+
+
+def dlhist_load():
+    return _jload(DL_HIST, [])
+
+
+def dlhist_add(j):
+    sp = j.get("spec") or {}
+    files = [o for o in j.get("outputs") or [] if o]
+    size = 0
+    for f in files:
+        try:
+            size += os.path.getsize(f)
+        except OSError:
+            pass
+    ent = {"id": uuid.uuid4().hex[:10], "t": time.time(), "url": sp.get("url", ""), "key": dl_key(sp.get("url", "")),
+           "title": j.get("title") or sp.get("url", ""), "fmt": sp.get("fmt", ""), "files": files[:200], "size": size,
+           "part": bool(sp.get("pick"))}
+    with _dlh_lock:
+        h = dlhist_load()
+        h.insert(0, ent)
+        _jsave(DL_HIST, h[:5000])
+
+
+def dlhist_find(urls):
+    """回傳已經下載過的網址：{網址: 最近一次的紀錄}"""
+    keys = {}
+    for e in dlhist_load():
+        if not e.get("part"):
+            keys.setdefault(e.get("key"), e)
+    out = {}
+    for u in urls:
+        e = keys.get(dl_key(u))
+        if e:
+            out[u] = {"t": e["t"], "title": e.get("title", ""), "fmt": e.get("fmt", "")}
+    return out
 
 
 def yt_day():

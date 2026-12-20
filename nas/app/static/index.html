@@ -133,6 +133,11 @@
       <span class="hint">錄好的檔名和 bililive-go 一樣：主播資料夾／[時間][主播][標題].ts。錄影資料夾設成 recordings 的話，也會自動合併、上傳 YouTube。</span></div>
     <ul id="liveList" class="filelist"></ul>
     </div>
+    <details class="panel fold" data-fold="d5"><summary><h3>⑤ 下載紀錄 <small id="dhCount">搜尋以前下載過的影片</small></h3></summary><div class="pbody">
+    <div class="row"><input id="dhQ" placeholder="搜尋標題、網址或檔名" style="flex:1"><button id="dhClear" class="ghost">🗑 清除全部紀錄</button></div>
+    <div class="hint">貼上下載過的網址時會先提醒你；這裡刪除的只是紀錄，不會刪掉檔案。</div>
+    <div id="dhList"></div>
+    </div></details>
     <details class="panel fold" data-fold="d4"><summary><h3>④ 下載引擎自我測試 <small id="stTime">看各網站現在還能不能下載</small></h3></summary><div class="pbody">
     <div class="hint">每個網站貼一個你自己能公開看的影片網址，按「開始測試」只會讀取影片資訊（不下載）。哪個網站壞了、是登入過期還是網站改版，一次看清楚。網址會記住，下次直接按測試。</div>
     <div id="stList"></div>

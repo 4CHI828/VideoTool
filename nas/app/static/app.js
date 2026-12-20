@@ -470,9 +470,56 @@ async function startDownload(pick) {
       await api("/api/jobs", {...common, urls: [url], playlist: true});
     } else singles.push(isList && /[?&]v=/.test(u) ? u.replace(/[&?]list=[^&]+/, "") : u);
   }
-  if (singles.length) await api("/api/jobs", {...common, urls: singles});
-  $("#dUrls").value = ""; toast(`已加入 ${urls.length} 個下載`); jobsIntoView();
+  let added = urls.length - singles.length;
+  if (singles.length) {
+    const r = await api("/api/jobs", {...common, urls: singles});
+    added += r.ids.length;
+    const dups = Object.entries(r.dups || {});
+    if (dups.length) {                         // 下載過的：問一下要不要再下載一次
+      const list = dups.slice(0, 8).map(([u, e]) => `・${(e.title || u).slice(0, 60)}（${new Date(e.t * 1000).toLocaleDateString()} 下載過）`).join("\n");
+      if (confirm(`這 ${dups.length} 個以前下載過了：\n${list}${dups.length > 8 ? "\n…" : ""}\n\n還要再下載一次嗎？`)) {
+        const r2 = await api("/api/jobs", {...common, urls: dups.map(d => d[0]), force: true});
+        added += r2.ids.length;
+      }
+    }
+  }
+  $("#dUrls").value = "";
+  toast(added ? `已加入 ${added} 個下載` : "沒有加入新的下載");
+  if (added) jobsIntoView();
 }
+
+// 下載紀錄
+(function () {
+  const box = document.querySelector('[data-fold="d5"]');
+  if (!box) return;
+  let timer = 0;
+  const size = n => n >= 1 << 30 ? (n / (1 << 30)).toFixed(2) + " GB" : (n / (1 << 20)).toFixed(1) + " MB";
+  const load = async () => {
+    const r = await api("/api/dlhist?" + new URLSearchParams({q: $("#dhQ").value.trim()})).catch(() => null);
+    if (!r) return;
+    $("#dhCount").textContent = `共 ${r.total} 筆`;
+    $("#dhList").innerHTML = r.rows.length ? '<ul class="filelist dh">' + r.rows.map(e => {
+      const files = (e.files || []).slice(0, 20).map((f, i) => e.exists[i]
+        ? `<a href="/api/file?${new URLSearchParams({path: f, dl: 1})}" title="${esc(f)}">⬇ ${esc(f.split("/").pop())}</a>`
+        : `<span class="hint" title="${esc(f)}">（已移走）${esc(f.split("/").pop())}</span>`).join(" ");
+      return `<li><div><b>${esc(e.title)}</b>${e.part ? ' <span class="hint">（只下載部分）</span>' : ""}</div>
+        <div class="hint">${new Date(e.t * 1000).toLocaleString()}・${esc(e.fmt || "")}・${size(e.size || 0)}・<a href="${esc(e.url)}" target="_blank" rel="noopener">原網址</a></div>
+        <div>${files}</div>
+        <div class="row"><button class="small" data-dhre="${esc(e.url)}">再下載一次</button><button class="small ghost" data-dhdel="${e.id}">刪除紀錄</button></div></li>`;
+    }).join("") + "</ul>" : '<div class="empty">' + ($("#dhQ").value ? "找不到符合的紀錄" : "還沒有下載紀錄") + "</div>";
+  };
+  box.addEventListener("toggle", () => { if (box.open) load(); });
+  $("#dhQ").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 300); });
+  $("#dhClear").onclick = async () => {
+    if (!confirm("要清除全部下載紀錄嗎？\n（只刪紀錄，不會刪掉檔案；之後貼上同樣的網址就不會再提醒）")) return;
+    const r = await api("/api/dlhist/delete", {all: true}); toast(`已清除 ${r.deleted} 筆`); load();
+  };
+  $("#dhList").addEventListener("click", async ev => {
+    const d = ev.target.closest("[data-dhdel]"), re = ev.target.closest("[data-dhre]");
+    if (d) { await api("/api/dlhist/delete", {id: d.dataset.dhdel}); load(); }
+    if (re) { setDMode("post"); $("#dUrls").value = re.dataset.dhre; $("#dUrls").scrollIntoView({block: "center"}); toast("網址已放回上面，確認格式後按「加入下載」"); }
+  });
+})();
 
 // 預覽挑選：先看貼文裡有哪些照片／影片，勾選要的再下載
 async function previewPick() {
@@ -838,15 +885,21 @@ async function openSettings() {
     <label>Google 憑證檔（上傳 YouTube、雲端硬碟用）：${gc.ok ? "已設定" : "還沒設定"}
       <span class="pathpick"><input type="file" id="stGc" accept=".json"><button id="stGcDel">刪除</button></span>
       <span class="fhint">到 Google Cloud Console →「API 和服務」→「憑證」，建立「電視與受限輸入裝置」類型的 OAuth 用戶端，下載 JSON 後在這裡上傳。（需同時啟用 YouTube Data API v3 和 Google Drive API）</span></label>
-    <label>通知（上傳成功／失敗時傳到手機）
+    <label>通知（傳到手機）
       <span class="fhint">Telegram：和 @BotFather 建立機器人取得 token，再把機器人加進聊天後填 chat id。Webhook 可填 Discord、ntfy.sh 等網址。（LINE Notify 已經停止服務）</span>
       <input id="nTok" placeholder="Telegram Bot token" value="${esc(nf.tg_token || "")}">
       <input id="nChat" placeholder="Telegram chat id" value="${esc(nf.tg_chat || "")}">
       <input id="nHook" placeholder="Webhook 網址（Discord／ntfy，可留空）" value="${esc(nf.webhook || "")}">
-      <span class="pathpick"><label class="chk"><input type="checkbox" id="nOk" ${nf.on_ok !== false ? "checked" : ""}> 成功</label>
-        <label class="chk"><input type="checkbox" id="nFail" ${nf.on_fail !== false ? "checked" : ""}> 失敗</label>
-        <label class="chk"><input type="checkbox" id="nSkip" ${nf.on_skip ? "checked" : ""}> 太短略過</label>
-        <button id="nSave">儲存</button><button id="nTest">傳測試通知</button></span></label>
+      <span class="fhint">自動上傳：</span>
+      <span class="pathpick"><label class="chk"><input type="checkbox" id="nOk" ${nf.on_ok ? "checked" : ""}> 成功</label>
+        <label class="chk"><input type="checkbox" id="nFail" ${nf.on_fail ? "checked" : ""}> 失敗</label>
+        <label class="chk"><input type="checkbox" id="nSkip" ${nf.on_skip ? "checked" : ""}> 太短略過</label></span>
+      <span class="fhint">下載、訂閱、直播：</span>
+      <span class="pathpick"><label class="chk"><input type="checkbox" id="nDlOk" ${nf.on_dl_ok ? "checked" : ""}> 下載完成</label>
+        <label class="chk"><input type="checkbox" id="nDlFail" ${nf.on_dl_fail ? "checked" : ""}> 下載失敗</label>
+        <label class="chk"><input type="checkbox" id="nSub" ${nf.on_sub ? "checked" : ""}> 訂閱有新影片</label>
+        <label class="chk"><input type="checkbox" id="nLive" ${nf.on_live ? "checked" : ""}> 直播開始／結束錄影</label></span>
+      <span class="pathpick"><button id="nSave">儲存</button><button id="nTest">傳測試通知</button></span></label>
     <label>磁碟剩餘空間低於幾 GB 就暫停下載／轉檔並通知（0＝不檢查）
       <span class="pathpick"><input id="stDisk" type="number" min="0" max="500" step="0.5" value="${s.disk_min_gb ?? 2}"><button id="stDiskBtn">儲存</button></span></label>
     <label>設定備份（資料夾、範本、直播錄影、訂閱…；不含密碼、登入、cookies）
@@ -857,7 +910,8 @@ async function openSettings() {
   $("#stKeepBtn").onclick = async () => { await api("/api/settings", {job_keep_days: +$("#stKeep").value || 0}); toast("已儲存"); };
   $("#nSave").onclick = async () => {
     await api("/api/notify", {tg_token: $("#nTok").value, tg_chat: $("#nChat").value, webhook: $("#nHook").value,
-      on_ok: $("#nOk").checked, on_fail: $("#nFail").checked, on_skip: $("#nSkip").checked}); toast("通知設定已儲存");
+      on_ok: $("#nOk").checked, on_fail: $("#nFail").checked, on_skip: $("#nSkip").checked,
+      on_dl_ok: $("#nDlOk").checked, on_dl_fail: $("#nDlFail").checked, on_sub: $("#nSub").checked, on_live: $("#nLive").checked}); toast("通知設定已儲存");
   };
   $("#nTest").onclick = async () => { try { await $("#nSave").onclick(); await api("/api/notify/test", {}); toast("已傳出測試通知，請看手機"); } catch (e) { toast(e.message); } };
   $("#stDiskBtn").onclick = async () => { await api("/api/settings", {disk_min_gb: +$("#stDisk").value || 0}); toast("已儲存"); checkDisk(); };
