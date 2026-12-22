@@ -1158,6 +1158,30 @@ setInterval(() => { if (!document.hidden) loadLive(); }, 30000);
 // ───────── 自動上傳（上傳分頁）─────────
 let AU_WS = null;
 let AU_MODELS = [];   // 字幕可選的模型（從 /api/models 讀）
+// 稍後上傳：選什麼時候開始
+function pickLater(p) {
+  const now = new Date(), pad = n => String(n).padStart(2, "0");
+  const at = (h, m) => { const d = new Date(); d.setHours(h, m, 0, 0); if (d <= now) d.setDate(d.getDate() + 1); return d; };   // 下一次的這個時間
+  const day = d => d.toDateString() === now.toDateString() ? "今天" : "明天";
+  const t23 = at(23, 0), t8 = at(8, 0), t16 = at(16, 15);
+  const opts = [["1 小時後", new Date(+now + 3600e3)], ["3 小時後", new Date(+now + 3 * 3600e3)], ["6 小時後", new Date(+now + 6 * 3600e3)],
+    [`${day(t23)}晚上 23:00`, t23], [`${day(t8)}早上 08:00`, t8], [`${day(t16)} 16:15（YouTube 額度重置後）`, t16]];
+  const local = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const label = d => d.toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"});
+  openModal(`稍後上傳：${p.host}`, `<div class="hint">${p.parts} 個片段，${human(p.size)}。到時間時如果還在錄影，會等錄完再上傳；檔案先放著不動。</div>
+    <div class="later-opts">${opts.map(([t, d], k) => `<button data-lk="${k}">${t}<small>${label(d)}</small></button>`).join("")}</div>
+    <div class="row"><label>自訂時間 <input type="datetime-local" id="laterAt" value="${local(opts[1][1])}" min="${local(now)}"></label><button class="accent" id="laterGo">確定</button></div>`);
+  const send = async d => {
+    if (!(d > new Date())) return toast("請選以後的時間");
+    try {
+      await api("/api/autoupload/act", {folder: p.folder, hkey: p.hkey, act: "later", at: Math.floor(+d / 1000)});
+      closeModal(); toast(`已排定 ${label(d)} 開始上傳`); setTimeout(() => loadAutoUpload(false), 800);
+    } catch (e) { toast(e.message); }
+  };
+  document.querySelectorAll("[data-lk]").forEach(b => b.onclick = () => send(opts[+b.dataset.lk][1]));
+  $("#laterGo").onclick = () => send(new Date($("#laterAt").value));
+}
+
 function fmtLeft(sec) { sec = Math.max(0, Math.round(sec)); const m = Math.floor(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} 小時 ${m % 60} 分` : `${m} 分 ${sec % 60} 秒`; }
 let AU_LAST = "";
 async function loadAutoUpload(full) {
@@ -1184,6 +1208,14 @@ async function loadAutoUpload(full) {
   if (!r.watches.length) h += `<div class="empty">還沒有設定自動上傳的資料夾</div>`;
   else if (!r.pending.length) h += `<div class="empty">目前沒有等待上傳的直播</div>`;
   r.pending.forEach((p, i) => {
+    const fmtAt = t => new Date(t * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"});
+    if (p.later) {                                // 稍後上傳
+      h += `<div class="au-p st-later"><div class="au-info"><b>${esc(p.host)}</b>　${p.parts} 個片段，${human(p.size)}　`
+        + `<span class="c-left">🕒 ${fmtAt(p.later)} 開始上傳</span>（還有 ${fmtLeft(p.left)}${p.recording ? "，目前還在錄影，錄完才會上傳" : ""}）</div>`
+        + `<span class="au-act"><button data-au="later" data-i="${i}">改時間</button><button data-au="later_cancel" data-i="${i}">取消稍後</button>`
+        + `<button class="accent" data-au="now" data-i="${i}">⬆ 立即上傳</button><button data-au="skip" data-i="${i}">這場不上傳</button></span></div>`;
+      return;
+    }
     h += `<div class="au-p ${p.recording ? "st-rec" : p.manual ? "st-manual" : "st-wait"}"><div class="au-info"><b>${esc(p.host)}</b>　${p.parts} 個片段，${human(p.size)}　` + (p.recording
       ? `<span class="tag tag-rec">● 還在錄影中</span>` + (p.want ? `　<span class="c-left">✅ 已標記：錄完就上傳</span>`
         : p.manual ? `　<span class="c-left">⏸ 錄完不會自動上傳（手動確認）</span>`
@@ -1191,18 +1223,21 @@ async function loadAutoUpload(full) {
       : p.manual ? `<span class="c-left">錄完了，等你確認</span>（要上傳請按右邊的「這場要上傳」）`
       : p.window ? `<span class="c-left">⏰ 錄完了，等到上傳時段 ${esc(p.window)} 才開始</span>`
       : `<span class="c-left">${fmtLeft(p.left)}後開始${p.parts > 1 ? "合併並" : ""}上傳</span>（${Math.round(p.gap / 60)} 分鐘沒有新錄影就當作直播結束）`)
-      + `</div><span class="au-act">${p.recording ? (p.want ? "" : `<button class="accent" data-au="want" data-i="${i}">這場要上傳</button>`) : `<button class="accent" data-au="now" data-i="${i}">⬆ ${p.manual ? "這場要上傳" : "立即上傳"}</button>`}<button data-au="skip" data-i="${i}">這場不上傳</button></span></div>`;
+      + `</div><span class="au-act">${p.recording ? (p.want ? "" : `<button class="accent" data-au="want" data-i="${i}">這場要上傳</button>`) : `<button class="accent" data-au="now" data-i="${i}">⬆ ${p.manual ? "這場要上傳" : "立即上傳"}</button>`}<button data-au="later" data-i="${i}">🕒 稍後上傳</button><button data-au="skip" data-i="${i}">這場不上傳</button></span></div>`;
   });
   for (const q of r.retry) h += `<div class="au-p st-retry">⏳ ${esc(q.title)}：YouTube 額度用完，${new Date(q.at * 1000).toLocaleString("zh-TW", {hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"})} 自動重試</div>`;
   box.innerHTML = h;
   box.querySelectorAll("[data-au]").forEach(b => b.onclick = async () => {
     const p = r.pending[+b.dataset.i], act = b.dataset.au;
+    if (act === "later") return pickLater(p);
+    if (act === "later_cancel" && !confirm(`取消「${p.host}」這場的稍後上傳？會回到原本的自動上傳規則。`)) return;
     if (act === "skip" && !confirm(`「${p.host}」這場（${p.parts} 個片段）不要自動上傳？檔案不會刪除，之後也不會再自動上傳這幾個片段。`)) return;
     if (act === "want" && !confirm(`「${p.host}」這場錄完後就直接上傳（不用等 ${Math.round(p.gap / 60)} 分鐘的直播結束判定）？`)) return;
     if (act === "now" && !confirm(`現在就${p.parts > 1 ? `合併 ${p.parts} 個片段並` : ""}上傳「${p.host}」這場？之後如果主播又開播，新的錄影會算成另一場。`)) return;
     try {
       await api("/api/autoupload/act", {folder: p.folder, hkey: p.hkey, act});
-      toast(act === "now" ? "已開始處理，馬上會出現在下方工作清單" : act === "want" ? "已標記，這場錄完就會上傳" : "已略過這場");
+      toast(act === "now" ? "已開始處理，馬上會出現在下方工作清單" : act === "want" ? "已標記，這場錄完就會上傳"
+        : act === "later_cancel" ? "已取消稍後上傳" : "已略過這場");
       setTimeout(() => loadAutoUpload(false), 1500);
     } catch (e) { toast(e.message); }
   });

@@ -1302,10 +1302,18 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/autoupload/act":
                 key = (b.get("folder") or "", b.get("hkey") or "")
                 act = b.get("act")
-                if act not in ("now", "skip", "want") or not key[0]:
+                if act not in ("now", "skip", "want", "later", "later_cancel") or not key[0]:
                     return self.fail("參數不對", 400)
                 safe(key[0])
-                WATCH_FORCE[key] = act
+                if act == "later":
+                    at = float(b.get("at") or 0)
+                    if not time.time() < at < time.time() + 14 * 86400:
+                        return self.fail("時間要在現在到 14 天之內", 400)
+                    WATCH_LATER[key] = at
+                    later_save()
+                    log("自動上傳：稍後上傳", key, time.strftime("%m-%d %H:%M", time.localtime(at)))
+                else:
+                    WATCH_FORCE[key] = act
                 threading.Thread(target=watch_scan, daemon=True).start()
                 return self.ok({})
             if path == "/api/live":
@@ -2070,6 +2078,14 @@ WANT_FILE = CONF / "watch_want.json"
 WATCH_WANT = set()
 def want_save():
     _jsave(WANT_FILE, [list(x) for x in WATCH_WANT])
+
+
+LATER_FILE = CONF / "watch_later.json"
+WATCH_LATER = {}                           # 使用者按了「稍後上傳」：(資料夾, 主播) → 什麼時候開始上傳（秒）
+
+
+def later_save():
+    _jsave(LATER_FILE, [[k[0], k[1], t] for k, t in WATCH_LATER.items()])
 _UNUSED_ = set()                         # 自動上傳：使用者標記「這場要上傳」（還在錄影中也可以，錄完就上傳，不用等結束判定）
 WATCH_PENDING = {}                         # 自動上傳：等待中的直播（給狀態面板看）
 WATCH_FORCE = {}                           # 使用者按了「立即上傳」／「這場不上傳」：(資料夾, 主播) → "now" / "skip"
@@ -2091,6 +2107,7 @@ def _jload(p, default):
 
 
 WATCH_WANT.update(tuple(x) for x in _jload(WANT_FILE, []))
+WATCH_LATER.update({(x[0], x[1]): float(x[2]) for x in _jload(LATER_FILE, []) if len(x) == 3})
 
 
 def _jsave(p, data):
@@ -2292,12 +2309,19 @@ def watch_scan_one(w, others):
     # 自動上傳：同一個主播的片段都錄完，而且最後一個檔案已經過了 gap 沒有新檔，才算這場直播結束
     for k in [k for k in WATCH_PENDING if k[0] == wd]:
         WATCH_PENDING.pop(k, None)
+    stale = [k for k, t in WATCH_LATER.items() if t < now and k not in groups and str(Path(k[0])).startswith(wd)]
+    for k in stale:                                        # 已經沒有片段的稍後上傳（檔案被移走或已處理）就清掉
+        WATCH_LATER.pop(k, None)
+    if stale:
+        later_save()
     for folder, items in groups.items():
         recording = not all(ok for _, ok, _ in items)
         left = gap - (now - max(m for _, _, m in items))
         force = WATCH_FORCE.pop(folder, None)
         if force == "skip":                                # 這場不上傳：片段記成已處理，不動檔案
             WATCH_WANT.discard(folder); want_save()
+            if WATCH_LATER.pop(folder, None):
+                later_save()
             for f, _, _ in items:
                 watch_mark(str(f))
                 _watch_seen.pop(str(f), None)
@@ -2305,6 +2329,20 @@ def watch_scan_one(w, others):
             continue
         if force == "want":
             WATCH_WANT.add(folder); want_save()
+        if force in ("now", "later_cancel") and WATCH_LATER.pop(folder, None):
+            later_save()
+        later = WATCH_LATER.get(folder)
+        if later and now < later:                          # 稍後上傳：時間還沒到，先放著（還在錄影也一樣）
+            WATCH_PENDING[(wd, folder[0], folder[1])] = {
+                "later": later, "manual": False, "window": "", "want": False,
+                "dir": wd, "folder": folder[0], "hkey": folder[1], "host": folder[1] or Path(folder[0]).name, "parts": len(items),
+                "size": sum(f.stat().st_size for f, _, _ in items if f.exists()),
+                "recording": recording, "left": later - now, "gap": gap}
+            continue
+        if later:                                          # 時間到了：錄完就直接上傳（不再等結束判定、不管上傳時段）
+            if not recording:
+                WATCH_LATER.pop(folder, None); later_save()
+            force = force or "now"
         want = folder in WATCH_WANT
         if (force == "now" or want) and not recording:
             left = 0                                       # 立即上傳／已標記要上傳：不用再等直播結束判定時間

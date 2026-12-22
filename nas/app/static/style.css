@@ -238,3 +238,9 @@ header button{white-space:nowrap}.hdr-right{flex-wrap:nowrap}
 /* 下載紀錄 */
 .filelist.dh li{display:block;padding:8px 4px;border-bottom:1px solid var(--line,#ddd)}
 .filelist.dh a{margin-right:10px;word-break:break-all}
+
+/* 稍後上傳 */
+.au-p.st-later{border-left-color:#8b5cf6}
+.later-opts{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin:10px 0}
+.later-opts button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left}
+.later-opts small{opacity:.7}
