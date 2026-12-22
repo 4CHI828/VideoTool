@@ -1,10 +1,10 @@
 {
-  "version": "2026-12-19 21:50",
+  "version": "2026-12-23 04:45",
   "exe_url": "https://4chi828.github.io/VideoTool/VideoTool.exe",
   "exe_mirrors": [
     "https://raw.githubusercontent.com/4CHI828/VideoTool/main/VideoTool.exe"
   ],
-  "sha256": "781263fdda60fbb3cd80ce86a9f9fd237f954010b4304ac4f8909f2971e99edf",
-  "size": 16398732,
-  "notes": "下載加速：分段的影片（HLS／DASH，例如 X、部分 Facebook）同時下載 4 段"
+  "sha256": "d5e162473a93ff6a6ec3f8b223849a4eb4a5990b370cd3fe64b3976b780ebc56",
+  "size": 16399132,
+  "notes": "合併：直播錄影（抖音 flv 等）幀率寫錯成 200fps 時，自動改用正確的幀率，不會輸出超高幀率的影片；自動選的幀率最高 60"
 }
