@@ -464,7 +464,7 @@ def probe(path):
         "vcodec": v.get("codec_name"),
         "width": int(v.get("width", 0)),
         "height": int(v.get("height", 0)),
-        "fps": v.get("r_frame_rate"),
+        "fps": sane_fps(v),
         "pix_fmt": v.get("pix_fmt"),
         "acodec": a.get("codec_name") if a else None,
         "sample_rate": a.get("sample_rate") if a else None,
@@ -493,6 +493,24 @@ def display_size(info):
     """考慮手機影片的旋轉資訊後，實際顯示的寬高"""
     w, h = info["width"], info["height"]
     return (h, w) if info.get("rotation") in (90, 270) else (w, h)
+
+
+MAX_FPS = 120
+
+
+def sane_fps(v):
+    """影片的幀率。直播錄影（尤其抖音 flv）常把 r_frame_rate 寫成 200、1000 之類的錯誤值，
+    這時改用平均幀率；兩個都不合理就當 30。"""
+    for key in ("r_frame_rate", "avg_frame_rate"):
+        s = v.get(key) or ""
+        try:
+            n, d = s.split("/")
+            f = float(n) / float(d)
+        except (ValueError, ZeroDivisionError):
+            continue
+        if 1 <= f <= MAX_FPS:
+            return s
+    return "30/1"
 
 
 def fps_to_float(s):
@@ -537,7 +555,7 @@ def merge_reencode(files, infos, output, prog, width=None, height=None, fps=None
     W = width or max(i["width"] for i in infos)
     H = height or max(i["height"] for i in infos)
     W, H = W - W % 2, H - H % 2  # H.264 需要偶數
-    FPS = fps or max(fps_to_float(i["fps"]) for i in infos)
+    FPS = fps or min(max(fps_to_float(i["fps"]) for i in infos), 60)   # 自動選的幀率最高 60
 
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "fatal" if input_opts else "error"]
     for p in files:
@@ -579,13 +597,16 @@ def merge_reencode(files, infos, output, prog, width=None, height=None, fps=None
     else:
         filters.append(f"{concat_inputs}concat=n={len(files)}:v=1:a=1[outv][outa]")
 
-    cmd += ["-filter_complex", ";".join(filters),
-            "-map", "[outv]", "-map", "[outa]",
-            *hwenc.h264_args(crf, preset),
-            "-c:a", "aac", "-b:a", "192k",
-            "-movflags", "+faststart", str(output)]
+    cmd += ["-filter_complex", ";".join(filters), "-map", "[outv]", "-map", "[outa]"]
+    tail = ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)]
     print(f"輸出規格：{W}x{H} @ {FPS:g}fps")
-    return prog.run(cmd, prog.total, lambda: [output])
+    ok = prog.run(cmd + hwenc.h264_args(crf, preset) + tail, prog.total, lambda: [output])
+    if not ok and hwenc.encoder() and not prog.stopped:
+        # 硬體編碼器不接受這種規格（例如幀率、解析度太特別）：改用 CPU 編碼重來一次
+        print("（硬體編碼器不支援這個輸出規格，改用 CPU 編碼重新合併…）", flush=True)
+        hwenc.disable()
+        ok = prog.run(cmd + hwenc.h264_args(crf, preset) + tail, prog.total, lambda: [output])
+    return ok
 
 
 def collect_files(args):

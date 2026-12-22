@@ -32,6 +32,12 @@ def encoder():
     return _HW if _OK else None
 
 
+def disable():
+    """這次執行改用 CPU 編碼（硬體編碼器打不開輸出時用）"""
+    global _OK
+    _OK = False
+
+
 def h264_args(crf=20, preset="veryfast"):
     """回傳 H.264 編碼參數。硬體可用時用 QSV（以 global_quality 對應 CRF），否則 libx264。"""
     hw = encoder()
